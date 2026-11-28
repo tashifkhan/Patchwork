@@ -6,8 +6,6 @@ import Animated, {
   FadeIn,
   FadeOut,
   ReduceMotion,
-  SlideInLeft,
-  SlideInRight,
   useAnimatedStyle,
   useSharedValue,
   withRepeat,
@@ -26,7 +24,7 @@ import { NativeAlert } from '@/components/ui/native-alert';
 import { TaskCheckbox } from '@/features/tasks/task-checkbox';
 import { NAVIGATION_RAIL_WIDTH, useAdaptiveLayout } from '@/hooks/use-adaptive-layout';
 import { haptics } from '@/lib/haptics';
-import { PAISA } from '@/lib/motion';
+import { sideEnter, sideExit } from '@/lib/motion';
 import { listTone } from '@/lib/smart-lists';
 import { useTabBarContentPadding } from '@/lib/tab-bar';
 import { withAlpha } from '@/lib/theme';
@@ -307,11 +305,8 @@ function WeekGrid({
       if (event.translationX < -50 || event.velocityX < -600) onShiftWeek(1);
       else if (event.translationX > 50 || event.velocityX > 600) onShiftWeek(-1);
     });
-  const slide = (direction > 0 ? SlideInRight : SlideInLeft)
-    .springify()
-    .damping(PAISA.expand.damping)
-    .stiffness(PAISA.expand.stiffness)
-    .reduceMotion(ReduceMotion.System);
+  const slide = sideEnter(direction > 0 ? 1 : -1);
+  const slideOut = sideExit(direction > 0 ? 1 : -1);
 
   const nowTop = (minuteOfDay(now) / 60) * HOUR;
 
@@ -319,7 +314,7 @@ function WeekGrid({
     <View style={{ flex: 1 }} onLayout={(e) => setWidth(e.nativeEvent.layout.width)}>
       {/* Day headers and the all-day row; swipe them for another week. */}
       <GestureDetector gesture={swipe}>
-        <Animated.View key={weekKey} entering={slide} style={{ paddingRight: 16 }}>
+        <Animated.View key={weekKey} entering={slide} exiting={slideOut} style={{ paddingRight: 16 }}>
           <View style={{ flexDirection: 'row', paddingLeft: GUTTER }}>
             {days.map((date, i) => (
               <DayHeader
@@ -375,7 +370,7 @@ function WeekGrid({
             ))}
 
             {/* One column per day: a divider, a tint on the chosen day, and tap-to-add. */}
-            <Animated.View key={weekKey} entering={FadeIn.duration(180)} style={{ position: 'absolute', top: 0, bottom: 0, left: GUTTER, right: 16, flexDirection: 'row' }}>
+            <Animated.View key={weekKey} entering={slide} exiting={slideOut} style={{ position: 'absolute', top: 0, bottom: 0, left: GUTTER, right: 16, flexDirection: 'row' }}>
               {week.map((day, i) => (
                 <View key={day.key} style={{ flex: 1 }}>
                   <Pressable

@@ -1,14 +1,13 @@
 import { Stack } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { Pressable, ScrollView } from 'react-native';
-import { Gesture, GestureDetector } from 'react-native-gesture-handler';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Pressable, type ScrollViewInstance } from 'react-native';
+import { Gesture, GestureDetector, ScrollView } from 'react-native-gesture-handler';
 import Animated, {
   FadeIn,
   FadeOut,
   ReduceMotion,
-  SlideInLeft,
-  SlideInRight,
+  runOnJS,
   useAnimatedStyle,
   useSharedValue,
   withRepeat,
@@ -23,17 +22,27 @@ import { FabMenu } from '@/components/ui/fab-menu';
 import { NativeAlert } from '@/components/ui/native-alert';
 import { GlassIconButton, GlassPillButton } from '@/components/ui/glass-button';
 import { haptics } from '@/lib/haptics';
-import { PAISA } from '@/lib/motion';
+import { M3X, sideEnter, sideExit } from '@/lib/motion';
 import { IOS_GLASS } from '@/lib/screen-options';
 import { useTabBarFabOffset } from '@/lib/tab-bar';
 import { mixHex, withAlpha } from '@/lib/theme';
 import { formatBlock, formatTime, minuteOfDay, placeBlocks } from '@/lib/time-block';
 import { dayKey } from '@/stores/pomodoro-store';
+import { useSettingsStore } from '@/stores/settings-store';
 import { Text, View } from '@/tw';
 
 import { type DayItem, keyToDate, useCalendarModel, weekOf } from './use-calendar-model';
 
+/** Default height of one hour; the saved zoom multiplies it. */
 const HOUR = 52;
+/** Pinch limits for the height of one hour. */
+const MIN_HOUR = 40;
+const MAX_HOUR = 180;
+/** The timeline's top padding inside its wrapper. */
+const TIMELINE_PAD = 10;
+/** Line heights on an event block, used to work out what fits. */
+const TITLE_LINE = 17;
+const META_LINE = 15;
 const LABEL_WIDTH = 50;
 const REDUCE = { reduceMotion: ReduceMotion.System } as const;
 /** Apple Calendar's palette, handed to lists in order. */
@@ -66,7 +75,10 @@ export function CalendarScreen() {
   const fabBottom = useTabBarFabOffset();
   const model = useCalendarModel();
   const { now, todayKey, selected, setSelected, selectedDate, mondayFirst, byDay, dayItems } = model;
-  const scrollRef = useRef<ScrollView>(null);
+  const scrollRef = useRef<ScrollViewInstance>(null);
+  const zoom = useSettingsStore((s) => s.calendarZoom);
+  const [hour, setHour] = useState(() => Math.round(Math.min(MAX_HOUR, Math.max(MIN_HOUR, HOUR * zoom))));
+  const [pinching, setPinching] = useState(false);
   const headerHeight = useHeaderHeight();
   const [showMonth, setShowMonth] = useState(false);
   const [timelineY, setTimelineY] = useState<number | null>(null);
@@ -76,9 +88,9 @@ export function CalendarScreen() {
   useEffect(() => {
     if (timelineY == null) return;
     const firstHour = timed.length ? Math.min(...timed.map((it) => it.block!.start.getHours())) : 8;
-    const hour = selected === todayKey ? Math.max(0, now.getHours() - 1) : Math.max(0, firstHour - 1);
+    const startHour = selected === todayKey ? Math.max(0, now.getHours() - 1) : Math.max(0, firstHour - 1);
     // A day with only all-day items stays at the top, so the all-day row is in view.
-    const y = selected !== todayKey && !timed.length && allDay.length ? 0 : timelineY + hour * HOUR - 8;
+    const y = selected !== todayKey && !timed.length && allDay.length ? 0 : timelineY + startHour * hour - 8;
     const frame = requestAnimationFrame(() => scrollRef.current?.scrollTo({ y, animated: true }));
     return () => cancelAnimationFrame(frame);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -88,6 +100,85 @@ export function CalendarScreen() {
     haptics.selection();
     setSelected(key);
   };
+
+  const scrollY = useSharedValue(0);
+  const scrollGesture = Gesture.Native();
+
+  // Swipe the hours sideways to step a day. The content follows the finger a
+  // little, then the new day slides in from the side it came from.
+  const drag = useSharedValue(0);
+  const stepDay = (days: number) => {
+    const next = keyToDate(selected);
+    next.setDate(next.getDate() + days);
+    select(dayKey(next));
+    drag.set(withSequence(withTiming(days * 40, { duration: 0 }), withSpring(0, { ...M3X.spatialDefault, ...REDUCE })));
+  };
+  const daySwipe = Gesture.Pan()
+    .maxPointers(1)
+    .activeOffsetX([-20, 20])
+    .failOffsetY([-12, 12])
+    .simultaneousWithExternalGesture(scrollGesture)
+    .onUpdate((event) => {
+      drag.set(event.translationX * 0.35);
+    })
+    .onEnd((event) => {
+      if (event.translationX < -60 || event.velocityX < -700) runOnJS(stepDay)(1);
+      else if (event.translationX > 60 || event.velocityX > 700) runOnJS(stepDay)(-1);
+      else drag.set(withSpring(0, { ...M3X.spatialFast, ...REDUCE }));
+    });
+  const dayShift = useAnimatedStyle(() => ({
+    transform: [{ translateX: drag.value }],
+    opacity: 1 - Math.min(0.4, Math.abs(drag.value) / 200),
+  }));
+
+  // Pinch the hours to make them taller or shorter. The time under your
+  // fingers stays put, and the zoom is saved for next time.
+  const gridTop = useSharedValue(0);
+  useEffect(() => {
+    gridTop.set((timelineY ?? 0) + TIMELINE_PAD);
+  }, [timelineY, gridTop]);
+  const pinchBase = useSharedValue(hour);
+  const pinchScroll = useSharedValue(0);
+  const pinchFocal = useSharedValue(0);
+  const pinchLast = useSharedValue(hour);
+  useEffect(() => {
+    pinchLast.set(hour);
+  }, [hour, pinchLast]);
+  /** Where to scroll once a zoom step has laid out, so the pinch point holds still. */
+  const [zoomAnchor, setZoomAnchor] = useState<number | null>(null);
+  const zoomTo = (next: number, anchorY: number) => {
+    setHour(next);
+    setZoomAnchor(Math.max(0, anchorY));
+  };
+  useLayoutEffect(() => {
+    if (zoomAnchor == null) return;
+    scrollRef.current?.scrollTo({ y: zoomAnchor, animated: false });
+  }, [zoomAnchor]);
+  const endPinch = (finalHour: number) => {
+    setPinching(false);
+    useSettingsStore.getState().setExtras({ calendarZoom: finalHour / HOUR });
+  };
+  const pinch = Gesture.Pinch()
+    .simultaneousWithExternalGesture(scrollGesture)
+    .onStart((event) => {
+      pinchBase.set(pinchLast.value);
+      pinchScroll.set(scrollY.value);
+      pinchFocal.set(event.focalY);
+      runOnJS(setPinching)(true);
+    })
+    .onUpdate((event) => {
+      const next = Math.round(Math.min(MAX_HOUR, Math.max(MIN_HOUR, pinchBase.value * event.scale)));
+      if (next === pinchLast.value) return;
+      pinchLast.set(next);
+      // Keep the content point under the fingers at the same spot on screen.
+      const under = pinchScroll.value + pinchFocal.value - gridTop.value;
+      const y = gridTop.value + (under * next) / pinchBase.value - pinchFocal.value;
+      runOnJS(zoomTo)(next, y);
+    })
+    .onFinalize(() => {
+      runOnJS(endPinch)(pinchLast.value);
+    });
+  const timelineGestures = Gesture.Simultaneous(pinch, daySwipe);
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg }}>
@@ -129,10 +220,18 @@ export function CalendarScreen() {
             />
           )}
       </View>
+      {/* Sideways swipes step a day; a pinch zooms the hours. */}
+      <GestureDetector gesture={timelineGestures}>
+      <View style={{ flex: 1 }}>
+      <GestureDetector gesture={scrollGesture}>
       <ScrollView
         ref={scrollRef}
         contentInsetAdjustmentBehavior="never"
+        scrollEnabled={!pinching}
+        onScroll={(e) => scrollY.set(e.nativeEvent.contentOffset.y)}
+        scrollEventThrottle={16}
         contentContainerStyle={{ paddingBottom: fabBottom + (model.createItems.length ? 68 : 56) }}>
+        <Animated.View style={dayShift}>
 
         {allDay.length ? (
           <View style={{ flexDirection: 'row', paddingVertical: 6, borderBottomWidth: 0.5, borderBottomColor: colors.separator }}>
@@ -147,8 +246,9 @@ export function CalendarScreen() {
           </View>
         ) : null}
 
-        <View onLayout={(e) => setTimelineY(e.nativeEvent.layout.y)} style={{ paddingTop: 10 }}>
+        <View onLayout={(e) => setTimelineY(e.nativeEvent.layout.y)} style={{ paddingTop: TIMELINE_PAD }}>
           <Timeline
+            hourHeight={hour}
             items={timed}
             isToday={selected === todayKey}
             now={now}
@@ -160,7 +260,11 @@ export function CalendarScreen() {
             onCreateAt={model.canCreate ? (hour) => model.create(hour) : undefined}
           />
         </View>
+        </Animated.View>
       </ScrollView>
+      </GestureDetector>
+      </View>
+      </GestureDetector>
 
       {/* Calendar's bottom-left Today button, as floating Liquid Glass. */}
       {selected !== todayKey ? (
@@ -211,9 +315,14 @@ function WeekStrip({
   onSelect: (key: string) => void;
 }) {
   const days = weekOf(keyToDate(selected), mondayFirst);
+  // Slide the new week in from the side it lies on, however the day changed.
+  const [previous, setPrevious] = useState(selected);
   const [direction, setDirection] = useState<1 | -1>(1);
+  if (previous !== selected) {
+    setPrevious(selected);
+    setDirection(selected > previous ? 1 : -1);
+  }
   const shift = (weeks: number) => {
-    setDirection(weeks > 0 ? 1 : -1);
     const next = keyToDate(selected);
     next.setDate(next.getDate() + weeks * 7);
     onSelect(dayKey(next));
@@ -230,11 +339,8 @@ function WeekStrip({
     <GestureDetector gesture={swipe}>
       <Animated.View
         key={dayKey(days[0])}
-        entering={(direction > 0 ? SlideInRight : SlideInLeft)
-          .springify()
-          .damping(PAISA.expand.damping)
-          .stiffness(PAISA.expand.stiffness)
-          .reduceMotion(ReduceMotion.System)}
+        entering={sideEnter(direction)}
+        exiting={sideExit(direction)}
         style={{ flexDirection: 'row', paddingHorizontal: 8 }}>
         {days.map((date) => {
           const key = dayKey(date);
@@ -420,6 +526,7 @@ function AllDayCapsule({
 }
 
 function Timeline({
+  hourHeight: HOUR,
   items,
   isToday,
   now,
@@ -430,6 +537,7 @@ function Timeline({
   onFocus,
   onCreateAt,
 }: {
+  hourHeight: number;
   items: DayItem[];
   isToday: boolean;
   now: Date;
@@ -536,6 +644,8 @@ function EventBlock({
   }, [running, glow]);
   const style = useAnimatedStyle(() => ({ transform: [{ scale: scale.value }], borderWidth: 1.5 * glow.value }));
   const compact = height < 40;
+  // Fit the text to the block instead of letting it clip.
+  const titleLines = compact ? 1 : Math.max(1, Math.floor((height - 8 - META_LINE - 1) / TITLE_LINE));
 
   return (
     <Pressable
@@ -573,8 +683,8 @@ function EventBlock({
               </View>
             ) : null}
             <Text
-              numberOfLines={compact ? 1 : Math.max(1, Math.floor((height - 22) / 17))}
-              style={{ flex: 1, fontSize: 13, fontWeight: '600', color: done ? colors.text3 : ink, textDecorationLine: done ? 'line-through' : 'none' }}>
+              numberOfLines={titleLines}
+              style={{ flex: 1, fontSize: 13, lineHeight: TITLE_LINE, fontWeight: '600', color: done ? colors.text3 : ink, textDecorationLine: done ? 'line-through' : 'none' }}>
               {task.title}
               {compact && block ? <Text style={{ fontWeight: '400' }}>{`  ${formatTime(block.start)}`}</Text> : null}
             </Text>
@@ -589,7 +699,7 @@ function EventBlock({
             ) : null}
           </View>
           {!compact && block ? (
-            <Text numberOfLines={1} style={{ fontSize: 12, color: withAlpha(ink, 0.8), marginTop: 1, marginLeft: item.event ? 0 : 21 }}>
+            <Text numberOfLines={1} style={{ fontSize: 12, lineHeight: META_LINE, color: withAlpha(ink, 0.8), marginTop: 1, marginLeft: item.event ? 0 : 21 }}>
               {running ? 'In focus · ' : ''}
               {formatBlock(block)}
               {item.event?.location ? ` · ${item.event.location}` : ''}

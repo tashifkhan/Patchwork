@@ -54,6 +54,8 @@ export interface ExtraPreferences {
   hiddenEventCalendars: string[];
   /** iOS: show Apple Reminders lists as task lists, through EventKit. */
   appleReminders: boolean;
+  /** Day calendar zoom: multiplies each platform's default hour height. Pinch the timeline to change it. */
+  calendarZoom: number;
 }
 
 export const DEFAULT_EXTRAS: ExtraPreferences = {
@@ -77,6 +79,7 @@ export const DEFAULT_EXTRAS: ExtraPreferences = {
   deviceEvents: false,
   hiddenEventCalendars: [],
   appleReminders: false,
+  calendarZoom: 1,
 };
 export type { GitHubIssueScope, GitHubIssueState } from '@/features/github/types';
 

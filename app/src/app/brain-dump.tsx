@@ -13,14 +13,13 @@ import { NativeAlert } from '@/components/ui/native-alert';
 import { ElasticPressable, RiseIn, Swap, TurningChevron, useSpringValue } from '@/components/ui/motion';
 import { PatchMascot } from '@/components/mascot/patch-mascot';
 import { SheetSurface } from '@/components/ui/sheet-surface';
-import { COLLAPSE_OUT, EXPAND_IN, expandLayout, PAISA } from '@/lib/motion';
+import { COLLAPSE_OUT, EXPAND_IN, expandLayout, PAISA, sideEnter } from '@/lib/motion';
 import Animated, {
   cancelAnimation,
   Easing,
   FadeIn,
   FadeOut,
   interpolateColor,
-  SlideInRight,
   useAnimatedStyle,
   useSharedValue,
   withRepeat,
@@ -401,7 +400,7 @@ export default function BrainDumpScreen() {
               entering={
                 sortedOnce
                   ? FadeIn.duration(180)
-                  : SlideInRight.springify().damping(PAISA.rise.damping).stiffness(PAISA.rise.stiffness)
+                  : sideEnter(1)
               }
               exiting={FadeOut.duration(120)}
               style={{ flex: 1 }}>

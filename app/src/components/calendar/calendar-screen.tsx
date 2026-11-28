@@ -1,14 +1,13 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { Pressable, ScrollView, type ScrollView as RNScrollView } from 'react-native';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Pressable, ScrollView, type ScrollViewInstance } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
   Extrapolation,
   FadeIn,
   interpolate,
   ReduceMotion,
-  SlideInLeft,
-  SlideInRight,
+  runOnJS,
   useAnimatedRef,
   useAnimatedScrollHandler,
   useAnimatedStyle,
@@ -28,24 +27,34 @@ import { FabMenu } from '@/components/ui/fab-menu';
 import { NativeAlert } from '@/components/ui/native-alert';
 import { RiseIn } from '@/components/ui/motion';
 import { haptics } from '@/lib/haptics';
-import { expandLayout, PAISA } from '@/lib/motion';
+import { expandLayout, M3X, PAISA, sideEnter, sideExit } from '@/lib/motion';
 import { listTone } from '@/lib/smart-lists';
 import { useTabBarContentPadding } from '@/lib/tab-bar';
-import { withAlpha } from '@/lib/theme';
+import { mixHex, withAlpha } from '@/lib/theme';
 import { useAdaptiveLayout } from '@/hooks/use-adaptive-layout';
 import { formatBlock, formatTime, minuteOfDay, placeBlocks } from '@/lib/time-block';
 import { dayKey } from '@/stores/pomodoro-store';
+import { useSettingsStore } from '@/stores/settings-store';
 import { Text, View } from '@/tw';
 
 import { eventTone } from './calendar-tones';
 import { type CalendarModel, type DayItem, keyToDate, useCalendarModel, weekOf } from './use-calendar-model';
 import { WeekCalendar } from './week-calendar';
 
+/** Default height of one hour; the saved zoom multiplies it. */
 const HOUR = 64;
+/** Pinch limits for the height of one hour. */
+const MIN_HOUR = 48;
+const MAX_HOUR = 200;
+/** The timeline's top padding plus its margin: where midnight sits in the scroll content. */
+const TIMELINE_TOP = 12 + 8;
 const LABEL_WIDTH = 56;
 /** Room above midnight so the first hour line isn't flush with the edge. */
 const TIMELINE_PAD = 12;
 const REDUCE = { reduceMotion: ReduceMotion.System } as const;
+/** Line heights on a time block card, used to work out what fits. */
+const TITLE_LINE = 20;
+const META_LINE = 18;
 
 const monthTitle = new Intl.DateTimeFormat(undefined, { month: 'long', year: 'numeric' });
 const weekdayLong = new Intl.DateTimeFormat(undefined, { weekday: 'long' });
@@ -73,6 +82,9 @@ function DayCalendar({ model }: { model: CalendarModel }) {
   const timelineBottom = useTabBarContentPadding(model.createItems.length ? 84 : 24);
   const { now, todayKey, selected, setSelected, selectedDate, mondayFirst, byDay, dayItems } = model;
   const scrollRef = useAnimatedRef<Animated.ScrollView>();
+  const zoom = useSettingsStore((s) => s.calendarZoom);
+  const [hour, setHour] = useState(() => Math.round(Math.min(MAX_HOUR, Math.max(MIN_HOUR, HOUR * zoom))));
+  const [pinching, setPinching] = useState(false);
   const [showMonth, setShowMonth] = useState(false);
   const [month, setMonth] = useState(() => new Date(selectedDate.getFullYear(), selectedDate.getMonth(), 1));
   const [direction, setDirection] = useState<1 | -1>(1);
@@ -91,11 +103,11 @@ function DayCalendar({ model }: { model: CalendarModel }) {
   const placed = useRef(false);
   useEffect(() => {
     if (!viewport) return;
-    const y = Math.max(0, (focusMinute / 60) * HOUR + TIMELINE_PAD - (selected === todayKey ? viewport / 3 : 24));
+    const y = Math.max(0, (focusMinute / 60) * hour + TIMELINE_PAD - (selected === todayKey ? viewport / 3 : 24));
     const animated = placed.current;
     placed.current = true;
     const frame = requestAnimationFrame(() =>
-      (scrollRef.current as unknown as RNScrollView | null)?.scrollTo({ y, animated })
+      (scrollRef.current as unknown as ScrollViewInstance | null)?.scrollTo({ y, animated })
     );
     return () => cancelAnimationFrame(frame);
     // Recenter on a new day, a tap on a day, or once the size is known; not every minute.
@@ -109,6 +121,76 @@ function DayCalendar({ model }: { model: CalendarModel }) {
   // A hairline over the timeline once it scrolls under the header.
   const hairline = useAnimatedStyle(() => ({
     opacity: interpolate(scrollY.value, [0, 24], [0, 1], Extrapolation.CLAMP),
+  }));
+
+  // Swipe the hours sideways to step a day. The timeline follows the finger a
+  // little, then the new day slides in from the side it came from.
+  const drag = useSharedValue(0);
+  const stepDay = (days: number) => {
+    const next = keyToDate(selected);
+    next.setDate(next.getDate() + days);
+    select(dayKey(next));
+    drag.set(withSequence(withTiming(days * 40, { duration: 0 }), withSpring(0, { ...M3X.spatialDefault, ...REDUCE })));
+  };
+  const daySwipe = Gesture.Pan()
+    .maxPointers(1)
+    .activeOffsetX([-20, 20])
+    .failOffsetY([-12, 12])
+    .onUpdate((event) => {
+      drag.set(event.translationX * 0.35);
+    })
+    .onEnd((event) => {
+      if (event.translationX < -60 || event.velocityX < -700) runOnJS(stepDay)(1);
+      else if (event.translationX > 60 || event.velocityX > 700) runOnJS(stepDay)(-1);
+      else drag.set(withSpring(0, { ...M3X.spatialFast, ...REDUCE }));
+    });
+  // Pinch the hours to make them taller or shorter. The time under your
+  // fingers stays put, and the height is saved for next time.
+  const pinchBase = useSharedValue(hour);
+  const pinchScroll = useSharedValue(0);
+  const pinchFocal = useSharedValue(0);
+  const pinchLast = useSharedValue(hour);
+  /** Where to scroll once a zoom step has laid out, so the pinch point holds still. */
+  const [zoomAnchor, setZoomAnchor] = useState<number | null>(null);
+  const zoomTo = (next: number, anchorY: number) => {
+    setHour(next);
+    setZoomAnchor(Math.max(0, anchorY));
+  };
+  useLayoutEffect(() => {
+    if (zoomAnchor == null) return;
+    (scrollRef.current as unknown as ScrollViewInstance | null)?.scrollTo({ y: zoomAnchor, animated: false });
+  }, [zoomAnchor, scrollRef]);
+  const endPinch = (finalHour: number) => {
+    setPinching(false);
+    useSettingsStore.getState().setExtras({ calendarZoom: finalHour / HOUR });
+  };
+  const pinch = Gesture.Pinch()
+    .onStart((event) => {
+      pinchBase.set(pinchLast.value);
+      pinchScroll.set(scrollY.value);
+      pinchFocal.set(event.focalY);
+      runOnJS(setPinching)(true);
+    })
+    .onUpdate((event) => {
+      const next = Math.round(Math.min(MAX_HOUR, Math.max(MIN_HOUR, pinchBase.value * event.scale)));
+      if (next === pinchLast.value) return;
+      pinchLast.set(next);
+      // Keep the content point under the fingers at the same spot on screen.
+      const under = pinchScroll.value + pinchFocal.value - TIMELINE_TOP;
+      const y = TIMELINE_TOP + (under * next) / pinchBase.value - pinchFocal.value;
+      runOnJS(zoomTo)(next, y);
+    })
+    .onFinalize(() => {
+      runOnJS(endPinch)(pinchLast.value);
+    });
+  const timelineGestures = Gesture.Simultaneous(pinch, daySwipe);
+  useEffect(() => {
+    pinchLast.set(hour);
+  }, [hour, pinchLast]);
+
+  const dayShift = useAnimatedStyle(() => ({
+    transform: [{ translateX: drag.value }],
+    opacity: 1 - Math.min(0.4, Math.abs(drag.value) / 200),
   }));
 
   const marks = useMemo(() => {
@@ -181,7 +263,7 @@ function DayCalendar({ model }: { model: CalendarModel }) {
           selected={selected}
           todayKey={todayKey}
           mondayFirst={mondayFirst}
-          busy={(key) => (byDay.get(key)?.length ?? 0) > 0}
+          count={(key) => byDay.get(key)?.length ?? 0}
           onSelect={select}
         />
 
@@ -203,15 +285,19 @@ function DayCalendar({ model }: { model: CalendarModel }) {
         ) : null}
       </View>
 
-      {/* Only the hours scroll. */}
+      {/* Only the hours scroll. Sideways swipes step a day; a pinch zooms the hours. */}
+      <GestureDetector gesture={timelineGestures}>
       <View style={{ flex: 1, marginTop: 8 }} onLayout={(e) => setViewport(e.nativeEvent.layout.height)}>
         <Animated.ScrollView
           ref={scrollRef}
           onScroll={onScroll}
           scrollEventThrottle={16}
+          scrollEnabled={!pinching}
           contentContainerStyle={{ paddingTop: TIMELINE_PAD, paddingBottom: timelineBottom }}>
+          <Animated.View style={dayShift}>
           <Timeline
             startHour={0}
+            hourHeight={hour}
             items={timed}
             isToday={selected === todayKey}
             now={now}
@@ -222,12 +308,14 @@ function DayCalendar({ model }: { model: CalendarModel }) {
             onFocus={model.focus}
             onCreateAt={model.canCreate ? (hour) => model.create(hour) : undefined}
           />
+          </Animated.View>
         </Animated.ScrollView>
         <Animated.View
           pointerEvents="none"
           style={[{ position: 'absolute', left: 0, right: 0, top: 0, height: 1, backgroundColor: colors.separator }, hairline]}
         />
       </View>
+      </GestureDetector>
       {model.createItems.length ? <FabMenu items={model.createItems} accessibilityLabel="Add task or event" /> : null}
       <NativeAlert
         visible={model.eventError != null}
@@ -287,19 +375,24 @@ function WeekStrip({
   selected,
   todayKey,
   mondayFirst,
-  busy,
+  count,
   onSelect,
 }: {
   selected: string;
   todayKey: string;
   mondayFirst: boolean;
-  busy: (key: string) => boolean;
+  count: (key: string) => number;
   onSelect: (key: string) => void;
 }) {
   const days = weekOf(keyToDate(selected), mondayFirst);
+  // Slide the new week in from the side it lies on, however the day changed.
+  const [previous, setPrevious] = useState(selected);
   const [direction, setDirection] = useState<1 | -1>(1);
+  if (previous !== selected) {
+    setPrevious(selected);
+    setDirection(selected > previous ? 1 : -1);
+  }
   const shift = (weeks: number) => {
-    setDirection(weeks > 0 ? 1 : -1);
     const next = keyToDate(selected);
     next.setDate(next.getDate() + weeks * 7);
     onSelect(dayKey(next));
@@ -316,11 +409,8 @@ function WeekStrip({
     <GestureDetector gesture={swipe}>
       <Animated.View
         key={dayKey(days[0])}
-        entering={(direction > 0 ? SlideInRight : SlideInLeft)
-          .springify()
-          .damping(PAISA.expand.damping)
-          .stiffness(PAISA.expand.stiffness)
-          .reduceMotion(ReduceMotion.System)}
+        entering={sideEnter(direction)}
+        exiting={sideExit(direction)}
         style={{ flexDirection: 'row', paddingHorizontal: 10, marginTop: 14 }}>
         {days.map((date) => {
           const key = dayKey(date);
@@ -330,7 +420,7 @@ function WeekStrip({
               date={date}
               selected={key === selected}
               today={key === todayKey}
-              busy={busy(key)}
+              count={count(key)}
               onPress={() => onSelect(key)}
             />
           );
@@ -340,53 +430,76 @@ function WeekStrip({
   );
 }
 
+/**
+ * A day in the week strip: the short weekday, the date in a circle, and a dot
+ * for each thing on it (up to three). Today is always a filled circle in the
+ * now line's pink, so it reads at a glance; another chosen day gets a soft
+ * tonal circle that pops in. Dots stay under every day, chosen or not, so the
+ * row never shifts.
+ */
 function WeekDay({
   date,
   selected,
   today,
-  busy,
+  count,
   onPress,
 }: {
   date: Date;
   selected: boolean;
   today: boolean;
-  busy: boolean;
+  count: number;
   onPress: () => void;
 }) {
-  const { colors } = useTheme();
+  const { colors, scheme } = useTheme();
+  const dark = scheme === 'dark';
   const on = useSharedValue(selected ? 1 : 0);
   useEffect(() => {
-    on.set(selected ? withSequence(withTiming(0.6, { duration: 0 }), withSpring(1, { damping: 11, stiffness: 320, ...REDUCE })) : withTiming(0, { duration: 140 }));
+    on.set(selected ? withSequence(withTiming(0.7, { duration: 0 }), withSpring(1, { damping: 12, stiffness: 340, ...REDUCE })) : withTiming(0, { duration: 140 }));
   }, [selected, on]);
-  const circle = useAnimatedStyle(() => ({ opacity: Math.min(1, on.value), transform: [{ scale: on.value }] }));
-  const ink = selected ? colors.onAccent : today ? colors.accent : colors.text;
+  const pop = useAnimatedStyle(() => ({ opacity: Math.min(1, on.value), transform: [{ scale: 0.7 + 0.3 * on.value }] }));
+  // Today's circle is solid pink; its digits are a deep shade of the same pink.
+  const onToday = dark ? mixHex(colors.red, '#000000', 0.7) : '#FFFFFF';
+  const number = today ? onToday : selected ? colors.text : count > 0 ? colors.text : colors.text2;
+  const dot = today ? colors.red : selected ? colors.text : colors.text3;
   return (
     <Pressable
       onPress={onPress}
       accessibilityRole="button"
       accessibilityState={{ selected }}
-      accessibilityLabel={`${weekdayLong.format(date)} ${date.getDate()}${today ? ', today' : ''}`}
-      style={{ flex: 1, alignItems: 'center', gap: 6, paddingVertical: 4 }}>
-      <Text style={{ fontSize: 14, color: today ? colors.accent : colors.text2, fontWeight: today ? '600' : '400' }}>
+      accessibilityLabel={`${weekdayLong.format(date)} ${date.getDate()}${today ? ', today' : ''}${count ? `, ${count} item${count === 1 ? '' : 's'}` : ''}`}
+      style={{ flex: 1, alignItems: 'center', paddingVertical: 4 }}>
+      <Text
+        style={{
+          fontSize: 12,
+          fontWeight: today || selected ? '700' : '500',
+          letterSpacing: 0.2,
+          color: today ? colors.red : selected ? colors.text : colors.text2,
+        }}>
         {weekdayShort.format(date)}
       </Text>
-      <View style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}>
-        <Animated.View
-          style={[
-            { position: 'absolute', width: 44, height: 44, borderRadius: 22, backgroundColor: colors.accent },
-            circle,
-          ]}
-        />
-        <Text style={{ fontSize: 18, fontWeight: '700', color: ink, fontVariant: ['tabular-nums'] }}>{date.getDate()}</Text>
+      <View style={{ width: 40, height: 40, marginTop: 9, alignItems: 'center', justifyContent: 'center' }}>
+        {today ? (
+          <View style={{ position: 'absolute', width: 40, height: 40, borderRadius: 20, backgroundColor: colors.red }} />
+        ) : (
+          <Animated.View
+            style={[{ position: 'absolute', width: 40, height: 40, borderRadius: 20, backgroundColor: colors.surfaceContainerHighest }, pop]}
+          />
+        )}
+        {/* A chosen today gets a ring of its own pink a step out. */}
+        {today ? (
+          <Animated.View
+            style={[{ position: 'absolute', width: 50, height: 50, borderRadius: 25, borderWidth: 2, borderColor: colors.red }, pop]}
+          />
+        ) : null}
+        <Text style={{ fontSize: 17, fontWeight: today || selected ? '700' : '500', color: number, fontVariant: ['tabular-nums'] }}>
+          {date.getDate()}
+        </Text>
       </View>
-      <View
-        style={{
-          width: 5,
-          height: 5,
-          borderRadius: 3,
-          backgroundColor: busy && !selected ? colors.accent : 'transparent',
-        }}
-      />
+      <View style={{ flexDirection: 'row', gap: 3, height: 5, marginTop: 10 }}>
+        {Array.from({ length: Math.min(3, count) }, (_, i) => (
+          <View key={i} style={{ width: 5, height: 5, borderRadius: 2.5, backgroundColor: dot }} />
+        ))}
+      </View>
     </Pressable>
   );
 }
@@ -450,6 +563,7 @@ function AnytimeChip({
 /** The day's hours with the time blocks laid over them. */
 function Timeline({
   startHour,
+  hourHeight: HOUR,
   items,
   isToday,
   now,
@@ -461,6 +575,7 @@ function Timeline({
   onCreateAt,
 }: {
   startHour: number;
+  hourHeight: number;
   items: DayItem[];
   isToday: boolean;
   now: Date;
@@ -591,8 +706,15 @@ function TimeBlockCard({
   const radius = Math.min(26, height / 2);
   const press = useElasticPress({ maxStretch: 0.02, maxTranslate: 1.5, pressedScale: 0.97, releaseOnDrag: true });
   const notes = task.markdown.replace(/[#*_>`-]/g, '').trim().split('\n').find(Boolean);
-  const showTime = height >= 58;
-  const showNotes = height >= 100 && !!notes && !narrow;
+  // Fit the text to the block instead of letting it clip: an hour is only
+  // 60pt, so short blocks get slim padding and one title line above the time.
+  const compact = height < 76;
+  const padV = compact ? 6 : 12;
+  const room = height - padV * 2;
+  const showTime = room >= TITLE_LINE + META_LINE + 2;
+  const titleLines = Math.max(1, Math.min(2, Math.floor((room - (showTime ? META_LINE + 2 : 0)) / TITLE_LINE)));
+  const notesRoom = room - titleLines * TITLE_LINE - (showTime ? META_LINE + 2 : 0) - 6;
+  const notesLines = !narrow && notes ? Math.min(2, Math.floor(notesRoom / META_LINE)) : 0;
 
   // A block in focus breathes a ring of its own ink.
   const breathe = useSharedValue(0);
@@ -629,29 +751,29 @@ function TimeBlockCard({
               backgroundColor: projected ? withAlpha(fill, 0.25) : fill,
               borderColor: ink,
               paddingHorizontal: 16,
-              paddingVertical: height < 58 ? 0 : 12,
-              justifyContent: height < 58 ? 'center' : 'flex-start',
+              paddingVertical: padV,
+              justifyContent: compact ? 'center' : 'flex-start',
               opacity: done ? 0.55 : 1,
             },
             ring,
           ]}>
           <PressGlow press={press} color={withAlpha(ink, dark ? 0.14 : 0.1)} radius={radius} size={60} />
-          <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 8 }}>
+          <View style={{ flexDirection: 'row', alignItems: compact ? 'center' : 'flex-start', gap: 8 }}>
             <View style={{ flex: 1 }}>
               <Text
-                numberOfLines={height < 58 ? 1 : 2}
-                style={{ fontSize: 15, fontWeight: '700', color: ink, textDecorationLine: done ? 'line-through' : 'none' }}>
+                numberOfLines={titleLines}
+                style={{ fontSize: 15, lineHeight: TITLE_LINE, fontWeight: '700', color: ink, textDecorationLine: done ? 'line-through' : 'none' }}>
                 {task.title}
               </Text>
               {showTime && block ? (
-                <Text numberOfLines={1} style={{ fontSize: 13, color: withAlpha(ink, 0.7), marginTop: 2 }}>
+                <Text numberOfLines={1} style={{ fontSize: 13, lineHeight: META_LINE, color: withAlpha(ink, 0.7), marginTop: 2 }}>
                   {running ? 'In focus · ' : ''}
                   {formatBlock(block)}
                   {item.event ? ` · ${item.event.calendarTitle}` : ''}
                 </Text>
               ) : null}
-              {showNotes ? (
-                <Text numberOfLines={2} style={{ fontSize: 13, lineHeight: 18, color: withAlpha(ink, 0.75), marginTop: 6 }}>
+              {notesLines > 0 ? (
+                <Text numberOfLines={notesLines} style={{ fontSize: 13, lineHeight: META_LINE, color: withAlpha(ink, 0.75), marginTop: 6 }}>
                   {notes}
                 </Text>
               ) : null}

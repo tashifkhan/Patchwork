@@ -10,7 +10,15 @@
  * small, functional changes (a chip toggling, an icon swapping).
  */
 
-import { Easing, FadeIn, FadeOut, LinearTransition, ReduceMotion, withSpring, withTiming } from 'react-native-reanimated';
+import {
+  Easing,
+  FadeIn,
+  FadeOut,
+  LinearTransition,
+  ReduceMotion,
+  withSpring,
+  withTiming,
+} from 'react-native-reanimated';
 
 /** M3 easing curves as cubic-beziers. */
 export const EASING = {
@@ -156,3 +164,65 @@ export const COLLAPSE_OUT = FadeOut.duration(150).reduceMotion(ReduceMotion.Syst
 /** `AnimatedContent(fadeIn() togetherWith fadeOut())`: content swapping in place. */
 export const SWAP_IN = FadeIn.duration(220).reduceMotion(ReduceMotion.System);
 export const SWAP_OUT = FadeOut.duration(90).reduceMotion(ReduceMotion.System);
+
+/**
+ * The Material 3 Expressive motion scheme (m3.material.io/styles/motion): spatial
+ * springs move things and may overshoot; effects springs fade and recolour and
+ * never bounce. Compose's `MotionScheme.expressive()` values, converted.
+ */
+export const M3X = {
+  spatialFast: ratio(0.6, 800),
+  spatialDefault: ratio(0.8, 380),
+  spatialSlow: ratio(0.8, 200),
+  effectsFast: ratio(1, 3800),
+  effectsDefault: ratio(1, 1600),
+  effectsSlow: ratio(1, 800),
+} as const;
+
+type SideValues = { targetWidth: number };
+type SideExitValues = { currentWidth: number };
+
+/**
+ * Content arriving from one side: the next week, month or onboarding page.
+ * Like Paisa's AnimatedContent swaps (HiddenMoneyMask), it springs in from part of
+ * the way over with a small overshoot, growing from 0.96 as it fades in, instead of
+ * sliding the whole width. Pair it with `sideExit` on the same keyed view.
+ */
+export function sideEnter(direction: 1 | -1) {
+  return (values: SideValues) => {
+    'worklet';
+    const shift = Math.min(140, values.targetWidth * 0.32) * direction;
+    return {
+      initialValues: { opacity: 0, transform: [{ translateX: shift }, { scale: 0.96 }] },
+      animations: {
+        opacity: withSpring(1, { ...M3X.effectsDefault, reduceMotion: ReduceMotion.System }),
+        transform: [
+          { translateX: withSpring(0, { ...M3X.spatialDefault, reduceMotion: ReduceMotion.System }) },
+          { scale: withSpring(1, { ...PAISA.rise, reduceMotion: ReduceMotion.System }) },
+        ],
+      },
+    };
+  };
+}
+
+/** The spring an outgoing page leaves on (Paisa's HiddenMoneyMask exit). */
+const SIDE_EXIT = ratio(0.78, 520);
+
+/** What `sideEnter` replaces: it springs a short way out the other side as it fades. */
+export function sideExit(direction: 1 | -1) {
+  // Runs on the UI thread: only plain values may be captured here, never JS helpers.
+  return (values: SideExitValues) => {
+    'worklet';
+    const shift = -Math.min(70, values.currentWidth * 0.16) * direction;
+    return {
+      initialValues: { opacity: 1, transform: [{ translateX: 0 }, { scale: 1 }] },
+      animations: {
+        opacity: withSpring(0, { ...M3X.effectsFast, reduceMotion: ReduceMotion.System }),
+        transform: [
+          { translateX: withSpring(shift, { ...SIDE_EXIT, reduceMotion: ReduceMotion.System }) },
+          { scale: withSpring(0.96, { ...M3X.effectsDefault, reduceMotion: ReduceMotion.System }) },
+        ],
+      },
+    };
+  };
+}
