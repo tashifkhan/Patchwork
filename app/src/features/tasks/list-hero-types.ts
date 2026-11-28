@@ -23,4 +23,6 @@ export interface ListHeroProps {
   menu?: ListHeroMenu;
   /** Shows the Offline chip after the subtitle; tapping it calls this. */
   onOfflinePress?: () => void;
+  /** Shows the Syncing chip: the list is the last sync and a fresh one is loading. */
+  syncing?: boolean;
 }
