@@ -1,5 +1,5 @@
-import { HStack, Text, VStack } from '@expo/ui/swift-ui';
-import { font } from '@expo/ui/swift-ui/modifiers';
+import { AccessoryWidgetBackground, HStack, Image, Spacer, Text, VStack, ZStack } from '@expo/ui/swift-ui';
+import { font, foregroundStyle, lineLimit, monospacedDigit, widgetURL } from '@expo/ui/swift-ui/modifiers';
 import { createWidget, type WidgetEnvironment } from 'expo-widgets';
 
 import type { LockProps } from './shared/types';
@@ -27,32 +27,44 @@ const LockWidgetView = (props: LockProps, env: WidgetEnvironment) => {
     if (dayDiff < 7) return d.toLocaleDateString(undefined, { weekday: 'short' });
     return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
   };
+  const secondary = { type: 'hierarchical', style: 'secondary' } as const;
+  const total = props.totalToday + props.totalOverdue;
   if (env.widgetFamily === 'accessoryCircular') {
     return (
-      <VStack>
-        <Text modifiers={[font({ weight: 'bold', size: 18 })]}>{props.totalToday}</Text>
-        <Text modifiers={[font({ size: 9 })]}>today</Text>
-      </VStack>
+      <ZStack modifiers={[widgetURL('patchwork:///')]}>
+        <AccessoryWidgetBackground />
+        <VStack spacing={0}>
+          <Image systemName="star.fill" size={10} />
+          <Text modifiers={[font({ weight: 'bold', size: 20 }), monospacedDigit()]}>{String(total)}</Text>
+        </VStack>
+      </ZStack>
     );
   }
   if (env.widgetFamily === 'accessoryRectangular') {
     return (
-      <VStack>
-        <Text modifiers={[font({ weight: 'semibold', size: 13 })]}>
-          {props.nextTitle ?? 'No upcoming tasks'}
-        </Text>
+      <VStack alignment="leading" spacing={1} modifiers={[widgetURL('patchwork:///')]}>
+        <HStack spacing={4}>
+          <Image systemName="star.fill" size={11} />
+          <Text modifiers={[font({ weight: 'semibold', size: 13 }), monospacedDigit()]}>
+            {props.totalOverdue > 0 ? `Today ${props.totalToday} · ${props.totalOverdue} late` : `Today ${props.totalToday}`}
+          </Text>
+          <Spacer />
+        </HStack>
+        <Text modifiers={[font({ size: 13 }), lineLimit(1)]}>{props.nextTitle ?? 'Nothing coming up'}</Text>
         {props.nextDueAt ? (
-          <Text modifiers={[font({ size: 11 })]}>{formatDue(props.nextDueAt)}</Text>
+          <Text modifiers={[font({ size: 12 }), foregroundStyle(secondary), lineLimit(1)]}>
+            {formatDue(props.nextDueAt)}
+          </Text>
         ) : null}
       </VStack>
     );
   }
-  // accessoryInline
+  // accessoryInline: one line, the system draws the symbol before the text.
   return (
     <HStack>
+      <Image systemName="star.fill" />
       <Text>
-        {props.totalToday} today
-        {props.totalOverdue > 0 ? ` · ${props.totalOverdue} overdue` : ''}
+        {props.totalOverdue > 0 ? `${props.totalToday} today · ${props.totalOverdue} overdue` : `${props.totalToday} today`}
       </Text>
     </HStack>
   );

@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Widget picker preview. Colours are the wallpaper's (values-v31 wgp_*), written by with-android-widget-extras. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:padding="12dp"
+    android:background="@drawable/wgp_bg">
+<TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="November" android:textColor="@color/wgp_on_surface" android:textSize="16sp" android:textStyle="bold" android:maxLines="1" android:ellipsize="end" android:paddingStart="6dp" android:paddingBottom="8dp" />
+<LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal"><LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical" android:gravity="center_horizontal">
+  <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Sun" android:textColor="@color/wgp_primary" android:textSize="11sp" android:textStyle="bold" android:maxLines="1" android:ellipsize="end" />
+  <FrameLayout android:layout_width="34dp" android:layout_height="34dp" android:layout_marginTop="4dp" android:background="@drawable/wgp_circle_primary">
+    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_gravity="center" android:text="29" android:textSize="15sp" android:textStyle="bold" android:textColor="@color/wgp_on_primary" />
+  </FrameLayout>
+  <LinearLayout android:layout_width="wrap_content" android:layout_height="5dp" android:layout_marginTop="4dp" android:orientation="horizontal"><FrameLayout android:layout_width="5dp" android:layout_height="5dp" android:layout_marginStart="0dp" android:background="@drawable/wgp_dot_primary" /><FrameLayout android:layout_width="5dp" android:layout_height="5dp" android:layout_marginStart="3dp" android:background="@drawable/wgp_dot_primary" /></LinearLayout>
+</LinearLayout><LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical" android:gravity="center_horizontal">
+  <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Mon" android:textColor="@color/wgp_on_surface_variant" android:textSize="11sp" android:maxLines="1" android:ellipsize="end" />
+  <FrameLayout android:layout_width="34dp" android:layout_height="34dp" android:layout_marginTop="4dp" android:background="@drawable/wgp_circle_secondary_container">
+    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_gravity="center" android:text="30" android:textSize="15sp" android:textStyle="bold" android:textColor="@color/wgp_on_secondary_container" />
+  </FrameLayout>
+  <LinearLayout android:layout_width="wrap_content" android:layout_height="5dp" android:layout_marginTop="4dp" android:orientation="horizontal"><FrameLayout android:layout_width="5dp" android:layout_height="5dp" android:layout_marginStart="0dp" android:background="@drawable/wgp_dot_primary" /></LinearLayout>
+</LinearLayout><LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical" android:gravity="center_horizontal">
+  <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Tue" android:textColor="@color/wgp_on_surface_variant" android:textSize="11sp" android:maxLines="1" android:ellipsize="end" />
+  <FrameLayout android:layout_width="34dp" android:layout_height="34dp" android:layout_marginTop="4dp" android:background="@drawable/wgp_circle_secondary_container">
+    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_gravity="center" android:text="1" android:textSize="15sp" android:textStyle="bold" android:textColor="@color/wgp_on_secondary_container" />
+  </FrameLayout>
+  <LinearLayout android:layout_width="wrap_content" android:layout_height="5dp" android:layout_marginTop="4dp" android:orientation="horizontal"><FrameLayout android:layout_width="5dp" android:layout_height="5dp" android:layout_marginStart="0dp" android:background="@drawable/wgp_dot_primary" /><FrameLayout android:layout_width="5dp" android:layout_height="5dp" android:layout_marginStart="3dp" android:background="@drawable/wgp_dot_primary" /><FrameLayout android:layout_width="5dp" android:layout_height="5dp" android:layout_marginStart="3dp" android:background="@drawable/wgp_dot_primary" /></LinearLayout>
+</LinearLayout><LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical" android:gravity="center_horizontal">
+  <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Wed" android:textColor="@color/wgp_on_surface_variant" android:textSize="11sp" android:maxLines="1" android:ellipsize="end" />
+  <FrameLayout android:layout_width="34dp" android:layout_height="34dp" android:layout_marginTop="4dp" android:background="@drawable/wgp_circle_secondary_container">
+    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_gravity="center" android:text="2" android:textSize="15sp" android:textStyle="bold" android:textColor="@color/wgp_on_secondary_container" />
+  </FrameLayout>
+  <LinearLayout android:layout_width="wrap_content" android:layout_height="5dp" android:layout_marginTop="4dp" android:orientation="horizontal"></LinearLayout>
+</LinearLayout><LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical" android:gravity="center_horizontal">
+  <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Thu" android:textColor="@color/wgp_on_surface_variant" android:textSize="11sp" android:maxLines="1" android:ellipsize="end" />
+  <FrameLayout android:layout_width="34dp" android:layout_height="34dp" android:layout_marginTop="4dp" android:background="@drawable/wgp_circle_secondary_container">
+    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_gravity="center" android:text="3" android:textSize="15sp" android:textStyle="bold" android:textColor="@color/wgp_on_secondary_container" />
+  </FrameLayout>
+  <LinearLayout android:layout_width="wrap_content" android:layout_height="5dp" android:layout_marginTop="4dp" android:orientation="horizontal"><FrameLayout android:layout_width="5dp" android:layout_height="5dp" android:layout_marginStart="0dp" android:background="@drawable/wgp_dot_primary" /></LinearLayout>
+</LinearLayout><LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical" android:gravity="center_horizontal">
+  <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Fri" android:textColor="@color/wgp_on_surface_variant" android:textSize="11sp" android:maxLines="1" android:ellipsize="end" />
+  <FrameLayout android:layout_width="34dp" android:layout_height="34dp" android:layout_marginTop="4dp" android:background="@drawable/wgp_circle_secondary_container">
+    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_gravity="center" android:text="4" android:textSize="15sp" android:textStyle="bold" android:textColor="@color/wgp_on_secondary_container" />
+  </FrameLayout>
+  <LinearLayout android:layout_width="wrap_content" android:layout_height="5dp" android:layout_marginTop="4dp" android:orientation="horizontal"></LinearLayout>
+</LinearLayout><LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical" android:gravity="center_horizontal">
+  <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Sat" android:textColor="@color/wgp_on_surface_variant" android:textSize="11sp" android:maxLines="1" android:ellipsize="end" />
+  <FrameLayout android:layout_width="34dp" android:layout_height="34dp" android:layout_marginTop="4dp" android:background="@drawable/wgp_circle_secondary_container">
+    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_gravity="center" android:text="5" android:textSize="15sp" android:textStyle="bold" android:textColor="@color/wgp_on_secondary_container" />
+  </FrameLayout>
+  <LinearLayout android:layout_width="wrap_content" android:layout_height="5dp" android:layout_marginTop="4dp" android:orientation="horizontal"></LinearLayout>
+</LinearLayout></LinearLayout>
+<LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="10dp" android:orientation="horizontal" android:gravity="center_vertical" android:background="@drawable/wgp_card" android:padding="10dp">
+  <LinearLayout android:layout_width="64dp" android:layout_height="wrap_content" android:orientation="vertical">
+    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="9:30 AM" android:textColor="@color/wgp_primary" android:textSize="13sp" android:textStyle="bold" android:maxLines="1" android:ellipsize="end" />
+    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="10:30 AM" android:textColor="@color/wgp_on_surface_variant" android:textSize="11sp" android:maxLines="1" android:ellipsize="end" />
+  </LinearLayout>
+  <FrameLayout android:layout_width="3dp" android:layout_height="28dp" android:background="@color/wgp_primary" />
+  <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginStart="12dp" android:orientation="vertical">
+    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Design review" android:textColor="@color/wgp_on_surface" android:textSize="14sp" android:maxLines="1" android:ellipsize="end" />
+    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Work" android:textColor="@color/wgp_on_surface_variant" android:textSize="11sp" android:maxLines="1" android:ellipsize="end" />
+  </LinearLayout>
+</LinearLayout>
+<LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:orientation="horizontal" android:gravity="center_vertical" android:background="@drawable/wgp_card" android:padding="10dp">
+  <LinearLayout android:layout_width="64dp" android:layout_height="wrap_content" android:orientation="vertical">
+    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="2:00 PM" android:textColor="@color/wgp_primary" android:textSize="13sp" android:textStyle="bold" android:maxLines="1" android:ellipsize="end" />
+    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="3:00 PM" android:textColor="@color/wgp_on_surface_variant" android:textSize="11sp" android:maxLines="1" android:ellipsize="end" />
+  </LinearLayout>
+  <FrameLayout android:layout_width="3dp" android:layout_height="28dp" android:background="@color/wgp_primary" />
+  <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginStart="12dp" android:orientation="vertical">
+    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Gym" android:textColor="@color/wgp_on_surface" android:textSize="14sp" android:maxLines="1" android:ellipsize="end" />
+    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Health" android:textColor="@color/wgp_on_surface_variant" android:textSize="11sp" android:maxLines="1" android:ellipsize="end" />
+  </LinearLayout>
+</LinearLayout>
+</LinearLayout>

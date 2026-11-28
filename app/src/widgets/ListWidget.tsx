@@ -30,7 +30,7 @@ const ListWidgetView = (props: ListProps | undefined, env: WidgetEnvironment) =>
   const blue = accented ? primary : '#1A7CF5';
 
   const isSmall = family === 'systemSmall';
-  const visible = tasks.slice(0, isSmall ? 3 : 4);
+  const visible = tasks.slice(0, isSmall ? 3 : family === 'systemMedium' ? 4 : 11);
   const remaining = Math.max(0, tasks.length - visible.length);
 
   const formatDue = (dueAt: string | null): string => {
@@ -102,7 +102,11 @@ const ListWidgetView = (props: ListProps | undefined, env: WidgetEnvironment) =>
           {props?.listName || 'Patchwork'}
         </Text>
         <Spacer />
-        {isSmall ? null : (
+        {isSmall ? (
+          <Text modifiers={[font({ size: 13, weight: 'medium' }), monospacedDigit(), foregroundStyle(secondary)]}>
+            {tasks.length > 0 ? String(tasks.length) : ''}
+          </Text>
+        ) : (
           <Link destination="patchwork:///new-task">
             <Image
               systemName="plus"
@@ -133,4 +137,4 @@ const ListWidgetView = (props: ListProps | undefined, env: WidgetEnvironment) =>
   );
 };
 
-export default createWidget('ListWidget', ListWidgetView);
+export default createWidget<ListProps>('ListWidget', ListWidgetView);

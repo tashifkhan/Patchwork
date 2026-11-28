@@ -141,4 +141,4 @@ const TodayWidgetView = (props: TodayProps | undefined, env: WidgetEnvironment) 
   );
 };
 
-export default createWidget('TodayWidget', TodayWidgetView);
+export default createWidget<TodayProps>('TodayWidget', TodayWidgetView);

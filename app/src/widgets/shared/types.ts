@@ -89,3 +89,86 @@ export interface BoardsProps {
    */
   selectedColumn?: string | null;
 }
+
+/** One day in the Week widget's strip. */
+export interface WidgetDay {
+  /** Local `YYYY-MM-DD`. */
+  key: string;
+  /** Short weekday, e.g. "Mon", in the device language. */
+  weekday: string;
+  /** Day of the month. */
+  day: number;
+  /** Open to-dos due (or starting) that day. */
+  count: number;
+}
+
+/** A to-do with a time on the Week widget's schedule. */
+export interface WidgetScheduleItem {
+  id: string;
+  title: string;
+  /** Local "9:30 AM" style labels, formatted on the app side. */
+  start: string;
+  end: string | null;
+  list_name: string;
+  href: string;
+  overdue: boolean;
+}
+
+export interface WeekProps {
+  generatedAt: number;
+  /** Seven days starting today. */
+  days: WidgetDay[];
+  /** Today's to-dos with a time of day, in order. */
+  schedule: WidgetScheduleItem[];
+  /** Today's to-dos without a time. */
+  anytime: WidgetTask[];
+}
+
+export interface FocusProps {
+  generatedAt: number;
+  phase: 'idle' | 'work' | 'break' | 'stopwatch';
+  /** Countdown phases: epoch ms the phase ends. Null while paused or idle. */
+  endsAt: number | null;
+  /** Stopwatch: epoch ms it (virtually) started. */
+  startedAt: number | null;
+  /** True when a phase or stopwatch is paused. */
+  paused: boolean;
+  /** Length of the running countdown phase. */
+  phaseMinutes: number;
+  /** Work block length from settings, for the idle state. */
+  workMinutes: number;
+  taskTitle: string | null;
+  todayMinutes: number;
+  todaySessions: number;
+  /** Consecutive days with focus time, ending today or yesterday. */
+  streak: number;
+  /** Minutes per day for the last seven days, oldest first; the last is today. */
+  week: { key: string; weekday: string; minutes: number }[];
+}
+
+export interface ProgressProps {
+  generatedAt: number;
+  /** To-dos ticked off today. */
+  doneToday: number;
+  /** Still open and due today. */
+  leftToday: number;
+  overdue: number;
+  /** Every open to-do. */
+  open: number;
+  /** The next few open to-dos for today, overdue first. */
+  next: WidgetTask[];
+}
+
+export interface GlanceProps {
+  generatedAt: number;
+  totalToday: number;
+  totalOverdue: number;
+  /** The next to-do with a date, today or later. */
+  /**
+   * Left out, not null, when there's nothing: the native snapshot bridge rejects a null
+   * where it expects an object.
+   */
+  next?: WidgetTask;
+  /** Local "3:00 PM" or "Tomorrow" label for `next`. */
+  nextLabel: string | null;
+}
