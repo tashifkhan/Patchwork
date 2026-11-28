@@ -2,6 +2,20 @@
 
 All notable changes to Patchwork. Versions follow semver, and each section is the source for that tag's GitHub release body.
 
+## [1.15.0] - 2026-11-29
+
+### Added
+
+- Swipe left or right on the day timeline to move one day at a time. Pinch to change the height of the hours. Patchwork remembers your zoom level.
+- Add Week, Next up, Progress, Focus, and Quick add widgets on Android and iOS.
+
+### Changed
+
+- Calendar opens near the current time or the first scheduled item on the selected day. The week strip shows today and marks days that have tasks or events.
+- Android widgets use your wallpaper colours and adapt when resized. iOS widgets have updated layouts for each supported size.
+- Tasks opens with your last sync while CalDAV refreshes on Android and iOS. On a first sync, placeholder rows clear after 600 ms. A toast appears if the sync is still running after 2.5 seconds.
+- On Android, the pull-to-refresh indicator follows the drag and shows when to release.
+
 ## [1.14.1] - 2026-11-27
 
 ### Changed
