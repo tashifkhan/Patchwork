@@ -1,20 +1,29 @@
-import { Column, getMaterialColors, LazyColumn, Row, Text } from '@expo/ui/jetpack-compose';
+import { Box, Button, Column, getMaterialColors, Image, LazyColumn, Row, Spacer, Text } from '@expo/ui/jetpack-compose';
 import {
   background,
   cornerRadius,
   fillMaxSize,
   fillMaxWidth,
+  height,
   padding,
-  paddingAll,
+  size,
+  width,
 } from '@expo/ui/jetpack-compose/modifiers';
 import { createWidget, type WidgetEnvironment } from 'expo-widgets';
 
 import type { UpcomingProps, WidgetTask } from './shared/types';
 
-// See TodayWidget.android.tsx for why helpers are defined inside the layout function.
-const UpcomingWidgetView = (props: UpcomingProps | undefined, _env: WidgetEnvironment) => {
+// Android Upcoming widget, Material 3 Expressive.
+//   short   four count tiles: overdue, today, tomorrow, later
+//   taller  a header, then each group as a tonal label chip over its to-dos
+// See TodayWidget.android.tsx for why helpers live inside.
+const UpcomingWidgetView = (props: UpcomingProps | undefined, env: WidgetEnvironment) => {
   'widget';
   const c = getMaterialColors();
+  const box = env as unknown as { widthDp?: number; heightDp?: number };
+  const W = box.widthDp ?? 320;
+  const H = box.heightDp ?? 250;
+  const open = (url: string) => `open:${url}`;
 
   const formatDue = (dueAt: string | null): string => {
     if (!dueAt) return '';
@@ -31,88 +40,118 @@ const UpcomingWidgetView = (props: UpcomingProps | undefined, _env: WidgetEnviro
     const time = d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
     if (dayDiff === 0 || dayDiff === 1) return hasTime ? time : '';
     if (dayDiff === -1) return 'Yesterday';
-    if (dayDiff < 0) return `${-dayDiff} days overdue`;
-    if (dayDiff < 7) return d.toLocaleDateString(undefined, { weekday: 'long' });
+    if (dayDiff < 0) return `${-dayDiff}d late`;
+    if (dayDiff < 7) return d.toLocaleDateString(undefined, { weekday: 'short' });
     return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
   };
 
-  const groups: { label: string; color: string; tasks: WidgetTask[] }[] = [
-    { label: 'Overdue', color: c.error, tasks: props?.overdue ?? [] },
-    { label: 'Today', color: c.primary, tasks: props?.today ?? [] },
-    { label: 'Tomorrow', color: c.secondary, tasks: props?.tomorrow ?? [] },
-    { label: 'Later', color: c.tertiary, tasks: props?.upcoming ?? [] },
-  ].filter((group) => group.tasks.length > 0);
-
+  const groups = [
+    { label: 'Overdue', bg: c.errorContainer, fg: c.onErrorContainer, tasks: props?.overdue ?? [] },
+    { label: 'Today', bg: c.primaryContainer, fg: c.onPrimaryContainer, tasks: props?.today ?? [] },
+    { label: 'Tomorrow', bg: c.secondaryContainer, fg: c.onSecondaryContainer, tasks: props?.tomorrow ?? [] },
+    { label: 'Later', bg: c.tertiaryContainer, fg: c.onTertiaryContainer, tasks: props?.upcoming ?? [] },
+  ];
   const total = groups.reduce((sum, group) => sum + group.tasks.length, 0);
 
-  // LazyColumn wants a flat list of keyed children, so section labels and rows share one array.
+  // Short: count tiles.
+  if (H < 170) {
+    const gap = 6;
+    const tileW = Math.floor((W - 16 - gap * 3) / 4);
+    return (
+      <Button target={open('patchwork:///')} modifiers={[fillMaxSize()]}>
+        <Row modifiers={[fillMaxSize(), background(c.surfaceContainerLow), cornerRadius(28), padding(8, 8, 8, 8)]}>
+          {groups.map((group, i) => (
+            <Row key={group.label}>
+              {i > 0 ? <Spacer modifiers={[width(gap)]} /> : null}
+              <Column modifiers={[size(tileW, H - 16), background(group.bg), cornerRadius(20), padding(10, 8, 10, 8)]}>
+                <Text color={group.fg} style={{ fontSize: H < 120 ? 24 : 32, fontWeight: '800' }}>
+                  {String(group.tasks.length)}
+                </Text>
+                <Text color={group.fg} style={{ fontSize: 11, fontWeight: '600' }} maxLines={1}>
+                  {group.label}
+                </Text>
+              </Column>
+            </Row>
+          ))}
+        </Row>
+      </Button>
+    );
+  }
+
+  const shown = groups.filter((group) => group.tasks.length > 0);
   const rows: React.JSX.Element[] = [];
-  for (const group of groups) {
+  for (const group of shown) {
     rows.push(
-      <Row
-        key={`header-${group.label}`}
-        verticalAlignment="center"
-        modifiers={[fillMaxWidth(), padding(6, rows.length === 0 ? 0 : 8, 6, 4)]}>
-        <Text color={group.color} style={{ fontSize: 12, fontWeight: '500' }}>
-          {group.label}
-        </Text>
-        <Text color={c.onSurfaceVariant} style={{ fontSize: 12 }}>
-          {`  ${group.tasks.length}`}
-        </Text>
+      <Row key={`h-${group.label}`} modifiers={[fillMaxWidth(), padding(2, rows.length === 0 ? 0 : 6, 0, 6)]}>
+        <Box modifiers={[background(group.bg), cornerRadius(10), padding(10, 3, 10, 3)]}>
+          <Text color={group.fg} style={{ fontSize: 11, fontWeight: '700' }}>
+            {`${group.label} · ${group.tasks.length}`}
+          </Text>
+        </Box>
       </Row>
     );
-    for (const task of group.tasks) {
+    for (const task of group.tasks as WidgetTask[]) {
       const due = formatDue(task.due_at);
-      const meta = [due, task.list_name].filter(Boolean).join(' · ');
+      const meta = [due, W >= 260 ? task.list_name : ''].filter(Boolean).join(' · ');
+      const late = group.label === 'Overdue';
       rows.push(
         <Column key={`${group.label}-${task.id}`} modifiers={[fillMaxWidth(), padding(0, 0, 0, 4)]}>
-          <Column
-            modifiers={[
-              fillMaxWidth(),
-              background(c.surfaceContainerHigh),
-              cornerRadius(18),
-              padding(14, 10, 14, 10),
-            ]}>
-            <Text color={c.onSurface} style={{ fontSize: 14 }} maxLines={1}>
-              {task.title}
-            </Text>
-            {meta ? (
-              <Text
-                color={group.label === 'Overdue' ? c.error : c.onSurfaceVariant}
-                style={{ fontSize: 12 }}
-                maxLines={1}>
-                {meta}
-              </Text>
-            ) : null}
-          </Column>
+          <Button target={open(task.href ?? 'patchwork:///')} modifiers={[fillMaxWidth()]}>
+            <Row
+              verticalAlignment="center"
+              modifiers={[fillMaxWidth(), background(c.surfaceContainerHighest), cornerRadius(18), padding(12, 9, 12, 9)]}>
+              <Image source={{ uri: 'wg_circle' }} tint={late ? c.error : c.outline} modifiers={[size(16, 16)]} />
+              <Spacer modifiers={[width(10)]} />
+              <Column>
+                <Text color={c.onSurface} style={{ fontSize: 14, fontWeight: '500' }} maxLines={1}>
+                  {task.title}
+                </Text>
+                {meta ? (
+                  <Text color={late ? c.error : c.onSurfaceVariant} style={{ fontSize: 11 }} maxLines={1}>
+                    {meta}
+                  </Text>
+                ) : null}
+              </Column>
+            </Row>
+          </Button>
         </Column>
       );
     }
   }
 
   return (
-    <Column
-      modifiers={[fillMaxSize(), background(c.surfaceContainer), cornerRadius(28), paddingAll(12)]}>
-      <Row verticalAlignment="center" modifiers={[fillMaxWidth(), padding(6, 2, 6, 8)]}>
-        <Text color={c.onSurface} style={{ fontSize: 14, fontWeight: '500' }}>
-          Upcoming
-        </Text>
-        {total > 0 ? (
-          <Text color={c.onSurfaceVariant} style={{ fontSize: 12 }}>
-            {`  ${total}`}
-          </Text>
-        ) : null}
+    <Column modifiers={[fillMaxSize(), background(c.surfaceContainerLow), cornerRadius(28), padding(12, 12, 12, 8)]}>
+      <Row verticalAlignment="center" modifiers={[fillMaxWidth(), padding(6, 2, 0, 10)]}>
+        <Button target={open('patchwork:///')} modifiers={[width(W - 24 - 6 - 40)]}>
+          <Row verticalAlignment="center">
+            <Image source={{ uri: 'wg_calendar' }} tint={c.primary} modifiers={[size(18, 18)]} />
+            <Spacer modifiers={[width(8)]} />
+            <Text color={c.onSurface} style={{ fontSize: 18, fontWeight: '700' }}>
+              Upcoming
+            </Text>
+            <Text color={c.onSurfaceVariant} style={{ fontSize: 14, fontWeight: '500' }}>
+              {total ? `  ${total}` : ''}
+            </Text>
+          </Row>
+        </Button>
+        <Button target={open('patchwork:///new-task')} modifiers={[size(40, 40)]}>
+          <Box contentAlignment="center" modifiers={[size(40, 40), background(c.primary), cornerRadius(20)]}>
+            <Image source={{ uri: 'wg_add' }} tint={c.onPrimary} modifiers={[size(20, 20)]} />
+          </Box>
+        </Button>
       </Row>
       {rows.length === 0 ? (
-        <Column
-          modifiers={[fillMaxWidth(), background(c.surfaceContainerHigh), cornerRadius(18), paddingAll(16)]}>
-          <Text color={c.onSurface} style={{ fontSize: 14, fontWeight: '500' }}>
-            You&apos;re all caught up
-          </Text>
-          <Text color={c.onSurfaceVariant} style={{ fontSize: 12 }}>
-            New due dates will show up here.
-          </Text>
-        </Column>
+        <Box contentAlignment="center" modifiers={[fillMaxSize(), background(c.surfaceContainer), cornerRadius(20)]}>
+          <Column horizontalAlignment="center">
+            <Text color={c.onSurface} style={{ fontSize: 15, fontWeight: '600' }}>
+              All caught up
+            </Text>
+            <Spacer modifiers={[height(2)]} />
+            <Text color={c.onSurfaceVariant} style={{ fontSize: 12 }}>
+              New due dates show up here
+            </Text>
+          </Column>
+        </Box>
       ) : (
         <LazyColumn modifiers={[fillMaxWidth()]}>{rows}</LazyColumn>
       )}

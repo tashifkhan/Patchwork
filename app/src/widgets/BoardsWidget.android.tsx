@@ -1,4 +1,4 @@
-import { Box, Button, Column, getMaterialColors, LazyColumn, Row, Spacer, Text } from '@expo/ui/jetpack-compose';
+import { Box, Button, Column, getMaterialColors, Image, LazyColumn, Row, Spacer, Text } from '@expo/ui/jetpack-compose';
 import {
   background,
   cornerRadius,
@@ -109,6 +109,7 @@ const BoardsWidgetView = (props: BoardsProps | undefined, _env: WidgetEnvironmen
     const supporting = [card.key, card.type, priority, card.sprint, due].filter(Boolean).join('  ·  ');
     return (
       <Column key={card.id} modifiers={[fillMaxWidth(), padding(0, 0, 0, 3)]}>
+        <Button target={`open:${card.url}`} modifiers={[fillMaxWidth()]}>
         <Box
           contentAlignment="centerStart"
           modifiers={[fillMaxWidth(), background(c.surfaceBright), cornerRadius(16)]}>
@@ -138,6 +139,7 @@ const BoardsWidgetView = (props: BoardsProps | undefined, _env: WidgetEnvironmen
             </Row>
           ) : null}
         </Box>
+        </Button>
       </Column>
     );
   };
@@ -163,15 +165,19 @@ const BoardsWidgetView = (props: BoardsProps | undefined, _env: WidgetEnvironmen
   const hidden = selected ? selected.count - shownCards.length : 0;
 
   return (
-    <Column modifiers={[fillMaxSize(), background(c.surfaceContainer), cornerRadius(24), paddingAll(14)]}>
+    <Column modifiers={[fillMaxSize(), background(c.surfaceContainerLow), cornerRadius(28), paddingAll(14)]}>
       {props?.boardRef ? (
         <Column modifiers={[fillMaxWidth()]}>
           <Box modifiers={[fillMaxWidth(), padding(2, 0, 0, 10)]}>
-            <Row verticalAlignment="center" modifiers={[fillMaxWidth(), padding(0, 0, sprintLabel ? 168 : 84, 0)]}>
-              <Text color={c.onSurface} style={{ fontSize: 16, fontWeight: '500' }} maxLines={1}>
-                {props.title || 'Board'}
-              </Text>
-            </Row>
+            <Button target={`open:${props.url}`} modifiers={[fillMaxWidth()]}>
+              <Row verticalAlignment="center" modifiers={[fillMaxWidth(), padding(0, 0, sprintLabel ? 168 : 84, 0)]}>
+                <Image source={{ uri: 'wg_board' }} tint={c.primary} modifiers={[size(18, 18)]} />
+                <Spacer modifiers={[width(8)]} />
+                <Text color={c.onSurface} style={{ fontSize: 17, fontWeight: '700' }} maxLines={1}>
+                  {props.title || 'Board'}
+                </Text>
+              </Row>
+            </Button>
             <Row horizontalAlignment="end" verticalAlignment="center" modifiers={[fillMaxWidth()]}>
               {sprintLabel
                 ? pill(shorten(sprintLabel, 24), c.tertiaryContainer, c.onTertiaryContainer)

@@ -1,0 +1,40 @@
+diff --git a/android/src/main/java/expo/modules/widgets/ExpoWidgetsPeekWidget.kt b/android/src/main/java/expo/modules/widgets/ExpoWidgetsPeekWidget.kt
+index edabde8f51b3bd9162b634e46f2f09686c3a3b8a..dd5a6f579db9ffc02f763ff43f7a6b7f8af18df1 100644
+--- a/android/src/main/java/expo/modules/widgets/ExpoWidgetsPeekWidget.kt
++++ b/android/src/main/java/expo/modules/widgets/ExpoWidgetsPeekWidget.kt
+@@ -25,5 +25,9 @@ internal class ExpoWidgetsPeekWidget(
+     val layout = WidgetsLayoutRegistry.layout(appContext, widgetName)
+       ?: return createErrorRoot("No layout found for $widgetName")
+     val props = WidgetsLayoutRegistry.props(appContext, widgetName)
+-    val environment = getWidgetEnvironment(appContext)
++    // Patchwork: hand the layout its real size so it can adapt when the widget is resized.
++    val environment = getWidgetEnvironment(appContext) + mapOf(
++      "widthDp" to size.width.value.toDouble(),
++      "heightDp" to size.height.value.toDouble()
++    )
+     val node = evaluateLayout(appContext, layout, props, environment)
+diff --git a/android/src/main/java/expo/modules/widgets/WidgetInteractionAction.kt b/android/src/main/java/expo/modules/widgets/WidgetInteractionAction.kt
+index b0b6479c2292763fd18eaee78b5e8d2dc4234493..c9d44267a79fa7d5481ffd2d3c5dc513fc395ecb 100644
+--- a/android/src/main/java/expo/modules/widgets/WidgetInteractionAction.kt
++++ b/android/src/main/java/expo/modules/widgets/WidgetInteractionAction.kt
+@@ -5,4 +5,5 @@ import android.content.Intent
+ import android.net.Uri
+ import androidx.glance.action.Action
+ import androidx.glance.appwidget.action.actionSendBroadcast
++import androidx.glance.appwidget.action.actionStartActivity
+ import expo.modules.widgets.notifications.ExpoWidgetsNotificationReceiver
+@@ -29,4 +30,14 @@ internal data class WidgetInteraction(
+ internal fun WidgetInteraction.toGlanceAction(context: Context): Action {
++  // Patchwork: `open:<url>` opens that deep link in the app instead of calling back into the
++  // widget. A broadcast receiver can't start an activity on Android 10+, so this has to be a
++  // direct activity action.
++  if (source is InteractionSource.Widget && target.startsWith("open:")) {
++    val uri = Uri.parse(target.removePrefix("open:"))
++    val intent = Intent(Intent.ACTION_VIEW, uri)
++      .setPackage(context.packageName)
++      .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
++    return actionStartActivity(intent)
++  }
+   val intent = when (source) {
+     is InteractionSource.Widget -> Intent(WIDGET_INTERACTION_ACTION)
+       .setComponent(widgetProviderComponentName(context, source.name))

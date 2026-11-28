@@ -7,9 +7,6 @@ import Animated, {
   FadeOut,
   interpolate,
   interpolateColor,
-  ReduceMotion,
-  SlideInLeft,
-  SlideInRight,
   useAnimatedStyle,
 } from 'react-native-reanimated';
 
@@ -17,7 +14,7 @@ import { useTheme } from '@/components/theme/context';
 import { useElasticPress, PressGlow } from '@/components/ui/elastic';
 import { TurningChevron, useSpringValue } from '@/components/ui/motion';
 import { haptics } from '@/lib/haptics';
-import { expandLayout, PAISA } from '@/lib/motion';
+import { expandLayout, sideEnter, sideExit } from '@/lib/motion';
 import { withAlpha } from '@/lib/theme';
 import { Text, View } from '@/tw';
 
@@ -178,12 +175,8 @@ export function M3MonthCard({
           <GestureDetector gesture={swipe}>
             <Animated.View
               key={keyOf(month)}
-              entering={(direction > 0 ? SlideInRight : SlideInLeft)
-                .springify()
-                .damping(PAISA.expand.damping)
-                .stiffness(PAISA.expand.stiffness)
-                .reduceMotion(ReduceMotion.System)}
-              exiting={FadeOut.duration(90)}
+              entering={sideEnter(direction > 0 ? 1 : -1)}
+              exiting={sideExit(direction > 0 ? 1 : -1)}
               style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
               {cell > 0
                 ? cells.map((date, i) =>

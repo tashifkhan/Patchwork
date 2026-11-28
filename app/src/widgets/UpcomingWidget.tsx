@@ -147,4 +147,4 @@ const UpcomingWidgetView = (props: UpcomingProps | undefined, env: WidgetEnviron
   );
 };
 
-export default createWidget('UpcomingWidget', UpcomingWidgetView);
+export default createWidget<UpcomingProps>('UpcomingWidget', UpcomingWidgetView);

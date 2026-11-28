@@ -9,19 +9,33 @@ import { LAST_LIST_STORAGE_KEY } from '@/stores/ui-store';
 
 import { setAssistantSnapshot } from '../../modules/patchwork-shortcuts/src';
 
+import { isDateOnly, parseDate } from '@/lib/format';
+import { dayKey } from '@/stores/pomodoro-store';
+
+import { withoutNulls } from './shared/without-nulls';
+
+import CaptureWidget from './CaptureWidget';
+import GlanceWidget from './GlanceWidget';
 import ListWidget from './ListWidget';
 import LockWidget from './LockWidget';
+import ProgressWidget from './ProgressWidget';
 import TodayWidget from './TodayWidget';
 import UpcomingWidget from './UpcomingWidget';
+import WeekWidget from './WeekWidget';
 import type {
+  GlanceProps,
   ListProps,
   LockProps,
+  ProgressProps,
   TodayProps,
   UpcomingProps,
+  WeekProps,
+  WidgetScheduleItem,
   WidgetTask,
 } from './shared/types';
 
 const BUCKET_CAP = 20;
+
 const isIOS = Platform.OS === 'ios';
 const isAndroid = Platform.OS === 'android';
 
@@ -55,11 +69,113 @@ export interface SnapshotInputs {
   now?: Date;
 }
 
+const weekdayShort = new Intl.DateTimeFormat(undefined, { weekday: 'short' });
+const timeShort = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
+
+/** True when a date string carries a time of day (not a date-only or midnight value). */
+function hasTime(value: string | null | undefined): boolean {
+  return !!value && !isDateOnly(value) && !/T00:00:00/.test(value);
+}
+
+/** The day a to-do sits on in the calendar: its block start, else its due date. */
+function anchorDate(task: Task): Date | null {
+  return parseDate(task.start_at ?? task.due_at);
+}
+
+function buildWeek(active: Task[], overdue: WidgetTask[], today: WidgetTask[], now: Date): WeekProps {
+  const counts = new Map<string, number>();
+  for (const task of active) {
+    const at = anchorDate(task);
+    if (at) counts.set(dayKey(at), (counts.get(dayKey(at)) ?? 0) + 1);
+  }
+  const days = Array.from({ length: 7 }, (_, i) => {
+    const date = new Date(now.getFullYear(), now.getMonth(), now.getDate() + i);
+    const key = dayKey(date);
+    return { key, weekday: weekdayShort.format(date), day: date.getDate(), count: counts.get(key) ?? 0 };
+  });
+  const todayKey = days[0].key;
+  const timed = active
+    .filter((task) => {
+      const at = anchorDate(task);
+      return at && dayKey(at) === todayKey && hasTime(task.start_at ?? task.due_at);
+    })
+    .sort((a, b) => (anchorDate(a)?.getTime() ?? 0) - (anchorDate(b)?.getTime() ?? 0));
+  const schedule: WidgetScheduleItem[] = timed.slice(0, BUCKET_CAP).map((task) => {
+    const start = anchorDate(task)!;
+    const end = task.start_at ? parseDate(task.due_at) : null;
+    return {
+      id: task.id,
+      title: task.title,
+      start: timeShort.format(start),
+      end: end ? timeShort.format(end) : null,
+      list_name: task.list_name,
+      href: `patchwork://${taskLink(taskRef(task))}`,
+      overdue: (end ?? start).getTime() < now.getTime(),
+    };
+  });
+  const timedIds = new Set(timed.map((task) => task.id));
+  const anytime = [...overdue, ...today].filter((task) => !timedIds.has(task.id)).slice(0, BUCKET_CAP);
+  return { generatedAt: now.getTime(), days, schedule, anytime };
+}
+
+function buildProgress(all: Task[], overdue: WidgetTask[], today: WidgetTask[], openCount: number, now: Date): ProgressProps {
+  const todayKey = dayKey(now);
+  // There's no completion timestamp, so a completed to-do last changed today counts as done today.
+  const doneToday = all.filter((task) => {
+    if (!task.completed) return false;
+    const changed = parseDate(task.updated_at);
+    return changed != null && dayKey(changed) === todayKey;
+  }).length;
+  return {
+    generatedAt: now.getTime(),
+    doneToday,
+    leftToday: today.length,
+    overdue: overdue.length,
+    open: openCount,
+    next: [...overdue, ...today].slice(0, 6),
+  };
+}
+
+function buildGlance(active: Task[], overdue: WidgetTask[], today: WidgetTask[], now: Date): GlanceProps {
+  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const upcoming = active
+    .filter((task) => {
+      const at = anchorDate(task);
+      return at && at.getTime() >= startOfToday;
+    })
+    .sort((a, b) => (anchorDate(a)?.getTime() ?? 0) - (anchorDate(b)?.getTime() ?? 0));
+  // Prefer the next timed to-do still ahead today, then anything later.
+  const next =
+    upcoming.find((task) => hasTime(task.start_at ?? task.due_at) && anchorDate(task)!.getTime() >= now.getTime()) ??
+    upcoming.find((task) => dayKey(anchorDate(task)!) !== dayKey(now)) ??
+    upcoming[0];
+  let nextLabel: string | null = null;
+  if (next) {
+    const at = anchorDate(next)!;
+    const days = Math.round((new Date(at.getFullYear(), at.getMonth(), at.getDate()).getTime() - startOfToday) / 86_400_000);
+    const time = hasTime(next.start_at ?? next.due_at) ? timeShort.format(at) : null;
+    if (days === 0) nextLabel = time ?? 'Today';
+    else if (days === 1) nextLabel = time ? `Tomorrow, ${time}` : 'Tomorrow';
+    else if (days < 7) nextLabel = time ? `${weekdayShort.format(at)}, ${time}` : weekdayShort.format(at);
+    else nextLabel = at.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  }
+  return {
+    generatedAt: now.getTime(),
+    totalToday: today.length,
+    totalOverdue: overdue.length,
+    ...(next ? { next: toWidgetTask(next) } : {}),
+    nextLabel,
+  };
+}
+
 export function buildSnapshots(inputs: SnapshotInputs): {
   today: TodayProps;
   upcoming: UpcomingProps;
   list: ListProps;
   lock: LockProps;
+  week: WeekProps;
+  progress: ProgressProps;
+  glance: GlanceProps;
 } {
   const now = inputs.now ?? new Date();
   const generatedAt = now.getTime();
@@ -100,6 +216,9 @@ export function buildSnapshots(inputs: SnapshotInputs): {
       nextTitle: next?.title ?? null,
       nextDueAt: next?.due_at ?? null,
     },
+    week: buildWeek(active, overdue, today, now),
+    progress: buildProgress(all, overdue, today, active.length, now),
+    glance: buildGlance(active, overdue, today, now),
   };
 }
 
@@ -139,10 +258,23 @@ export async function pushAllWidgets(tasks: Task[]): Promise<void> {
   const lastListId = await AsyncStorage.getItem(LAST_LIST_STORAGE_KEY).catch(() => null);
   const snaps = buildSnapshots({ tasks, lastListId });
 
-  // On Android these resolve to the *.android.tsx Jetpack Compose widgets.
-  TodayWidget.updateSnapshot(snaps.today);
-  UpcomingWidget.updateSnapshot(snaps.upcoming);
-  ListWidget.updateSnapshot(snaps.list);
+  // On Android these resolve to the *.android.tsx Jetpack Compose widgets. Each push
+  // stands alone, so one widget the native side rejects doesn't freeze the others.
+  const push = (name: string, update: () => void) => {
+    try {
+      update();
+    } catch (error) {
+      console.warn(`${name} widget push failed`, error);
+    }
+  };
+  push('Today', () => TodayWidget.updateSnapshot(withoutNulls(snaps.today)));
+  push('Upcoming', () => UpcomingWidget.updateSnapshot(withoutNulls(snaps.upcoming)));
+  push('List', () => ListWidget.updateSnapshot(withoutNulls(snaps.list)));
+  push('Week', () => WeekWidget.updateSnapshot(withoutNulls(snaps.week)));
+  push('Progress', () => ProgressWidget.updateSnapshot(withoutNulls(snaps.progress)));
+  push('Next up', () => GlanceWidget.updateSnapshot(withoutNulls(snaps.glance)));
+  // Quick add has no data, but a push is what stores its layout and redraws it.
+  push('Quick add', () => CaptureWidget.updateSnapshot({}));
 
   // Android AppFunctions (Gemini) answer "what's due today" from this copy,
   // since the tasks themselves only exist on the JS side.
@@ -162,6 +294,18 @@ export async function pushAllWidgets(tasks: Task[]): Promise<void> {
     UpcomingWidget.updateTimeline([
       { date: new Date(), props: snaps.upcoming },
       { date: rollover, props: rolloverSnaps.upcoming },
+    ]);
+    WeekWidget.updateTimeline([
+      { date: new Date(), props: snaps.week },
+      { date: rollover, props: rolloverSnaps.week },
+    ]);
+    ProgressWidget.updateTimeline([
+      { date: new Date(), props: snaps.progress },
+      { date: rollover, props: rolloverSnaps.progress },
+    ]);
+    GlanceWidget.updateTimeline([
+      { date: new Date(), props: snaps.glance },
+      { date: rollover, props: rolloverSnaps.glance },
     ]);
   }
 }

@@ -35,6 +35,7 @@ import { TaskItem } from '@/features/tasks/task-item';
 import { ListHero } from '@/features/tasks/list-hero';
 import { useIsOffline, useOfflineBannerStore } from '@/hooks/use-offline';
 import { TaskListSkeleton } from '@/features/tasks/task-skeleton';
+import { ExpressiveRefresh } from '@/components/ui/expressive-refresh';
 import { SmartTiles } from '@/features/tasks/smart-tiles';
 import { ConnectedButtonGroup } from '@/components/ui/button-group';
 import { EmptyState } from '@/components/ui/empty-state';
@@ -67,7 +68,8 @@ import {
 } from '@/lib/tab-bar';
 import { cancelTaskReminder } from '@/lib/notifications';
 import { setCreateHandoff } from '@/features/tasks/create-handoff';
-import { useTasks, useTaskLists, useTaskWarnings } from '@/features/tasks/queries';
+import { useTasks, useTasksFromCache, useTaskLists, useTaskWarnings } from '@/features/tasks/queries';
+import { useSharedValue } from 'react-native-reanimated';
 import { useBulkTaskAction, useCreateTask, useCreateTaskWithChecklist, useDeleteTask, useReorderTasks, useCreateTaskList, useUpdateTask, type ReorderEntry } from '@/features/tasks/mutations';
 import { useGitHubIssues, useToggleGitHubIssue } from '@/features/github/queries';
 import {
@@ -106,6 +108,17 @@ function isMissingCalDavAccountError(error: unknown) {
   );
 }
 
+const STARTUP_SKELETON_MS = 600;
+
+function StartupTaskSkeleton() {
+  const [visible, setVisible] = useState(true);
+  useEffect(() => {
+    const timer = setTimeout(() => setVisible(false), STARTUP_SKELETON_MS);
+    return () => clearTimeout(timer);
+  }, []);
+  return visible ? <TaskListSkeleton /> : null;
+}
+
 export default function TasksScreen() {
   const { colors } = useTheme();
   const onTabBarScroll = useTabBarMinimizeOnScroll();
@@ -121,7 +134,9 @@ export default function TasksScreen() {
   const bulk = useBulkTaskAction();
   const fabBottom = useTabBarFabOffset();
   const taskWarnings = useTaskWarnings();
-  const offline = useIsOffline();
+  const fromCache = useTasksFromCache();
+  // A failed sync while the last one is on screen reads as offline, not as an empty list.
+  const offline = useIsOffline() || (tasksQuery.isError && fromCache);
   const setOfflineDismissed = useOfflineBannerStore((s) => s.setDismissed);
 
   const selectedListId = useUiStore((s) => s.selectedListId);
@@ -170,6 +185,8 @@ export default function TasksScreen() {
   const handleCreateListRef = useRef<(name: string) => Promise<void>>(async () => {});
   const scrollRef = useRef<KeyboardAwareScrollViewRef>(null);
   const scrollY = useRef(0);
+  /** The same offset on the UI thread, for the Android pull-to-refresh. */
+  const scrollOffset = useSharedValue(0);
 
   const lists = useMemo(
     () => (listsQuery.data ?? []).filter((list) => !list.is_deck),
@@ -656,6 +673,14 @@ export default function TasksScreen() {
   }, [runBulk, selectedTasks, updateTask]);
 
   const isLoading = tasksQuery.isLoading;
+  const nativeStartup = process.env.EXPO_OS !== 'web' && isLoading;
+  const refresh = () => {
+    setPulling(true);
+    Promise.allSettled([
+      tasksQuery.refetch(),
+      githubEnabled ? githubQuery.refetch() : Promise.resolve(),
+    ]).finally(() => setPulling(false));
+  };
   const isFetching = tasksQuery.isFetching || (githubEnabled && githubQuery.isFetching);
   const isEmpty = baseTasks.length === 0 && (!githubEnabled || githubIssues.length === 0);
   /** A smart tile is on and nothing matches it, while the list itself has to-dos. */
@@ -672,12 +697,19 @@ export default function TasksScreen() {
     ? `${repoOpen} open issue${repoOpen === 1 ? '' : 's'} · ${repoFilter.split('/')[0]}`
     : selection
       ? `${selection.length} selected · long-press more or tap to add`
-      : `${visibleOpen} open${percent != null && percent > 0 ? ` · ${percent}% done` : ''}${selectedList?.account_name ? ` · ${selectedList.account_name}` : ''}`;
+      : nativeStartup
+        ? 'Syncing tasks…'
+        : `${visibleOpen} open${percent != null && percent > 0 ? ` · ${percent}% done` : ''}${selectedList?.account_name ? ` · ${selectedList.account_name}` : ''}`;
 
   const listView = (
     <>
       {/* Things-style: the list name is the page title, so no nav header. */}
       <Stack.Screen options={{ headerShown: false }} />
+      <ExpressiveRefresh
+        refreshing={pulling}
+        onRefresh={refresh}
+        scrollY={scrollOffset}
+        topOffset={insets.top + 8}>
       <KeyboardScrollView
         ref={scrollRef}
         // With a card open the action bar rides on the keyboard, so the field
@@ -689,6 +721,7 @@ export default function TasksScreen() {
         scrollEventThrottle={16}
         onScroll={(event) => {
           scrollY.current = event.nativeEvent.contentOffset.y;
+          scrollOffset.set(event.nativeEvent.contentOffset.y);
           onTabBarScroll(event);
           if (Platform.OS === 'ios') {
             const under = event.nativeEvent.contentOffset.y + event.nativeEvent.contentInset.top > 8;
@@ -706,23 +739,18 @@ export default function TasksScreen() {
           // Room for the floating action bar so the last card can scroll clear of it.
           paddingBottom: contentBottom + (expandedId ? 140 : 0),
         }}
+        // Android draws the M3 Expressive pull indicator (ExpressiveRefresh) instead.
         refreshControl={
-          <RefreshControl
-            // No nav header any more, so start the spinner below the status bar.
-            progressViewOffset={Platform.OS === 'android' ? insets.top + 12 : undefined}
-            colors={[colors.accent]}
-            progressBackgroundColor={colors.bg3}
-            // Only a pull shows the spinner; background syncs use the quiet bar.
-            refreshing={pulling}
-            onRefresh={() => {
-              haptics.impact('light');
-              setPulling(true);
-              Promise.allSettled([
-                tasksQuery.refetch(),
-                githubEnabled ? githubQuery.refetch() : Promise.resolve(),
-              ]).finally(() => setPulling(false));
-            }}
-          />
+          Platform.OS === 'ios' ? (
+            <RefreshControl
+              // Only a pull shows the spinner; background syncs use the quiet bar.
+              refreshing={pulling}
+              onRefresh={() => {
+                haptics.impact('light');
+                refresh();
+              }}
+            />
+          ) : undefined
         }>
         {/* Tapping empty space around an open card saves and closes it. */}
         <Pressable
@@ -745,6 +773,7 @@ export default function TasksScreen() {
                 subtitle={heroSubtitle}
                 kind={repoFilter ? 'repo' : selectedList ? 'list' : 'all'}
                 onOfflinePress={offline ? () => setOfflineDismissed(false) : undefined}
+                syncing={fromCache && isFetching}
                 // One list switcher everywhere: My lists, the same screen the tiles open.
                 onPress={() => {
                   if (closeCard()) return;
@@ -778,7 +807,7 @@ export default function TasksScreen() {
             ) : null}
           </View>
           {/* Background refresh: under the title, clear of the status bar and cutout. */}
-          {isFetching && !isLoading && !pulling ? <LoadingBar style={{ marginTop: -4 }} /> : null}
+          {isFetching && !isLoading && !pulling && !fromCache ? <LoadingBar style={{ marginTop: -4 }} /> : null}
           {!repoFilter && selection == null && !isLoading && !showCenteredState ? (
             <SmartTiles
               counts={smartTileCounts}
@@ -829,8 +858,9 @@ export default function TasksScreen() {
           />
         )}
 
-        {isLoading ? (
-          // Full M3 loading first (visible on AMOLED); skeleton is for soft reloads only.
+        {nativeStartup ? (
+          <StartupTaskSkeleton />
+        ) : isLoading ? (
           allTasks.length === 0 ? (
             <View className="flex-1 justify-center">
               <LoadingState
@@ -1026,6 +1056,7 @@ export default function TasksScreen() {
         )}
         </Pressable>
       </KeyboardScrollView>
+      </ExpressiveRefresh>
       {Platform.OS === 'ios' ? (
         <View
           pointerEvents="none"

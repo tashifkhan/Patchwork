@@ -1,9 +1,10 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { SymbolView } from 'expo-symbols';
-import { Platform, Pressable } from 'react-native';
+import { ActivityIndicator, Platform, Pressable } from 'react-native';
 import Animated, { FadeIn, FadeOut } from 'react-native-reanimated';
 
 import { useTheme } from '@/components/theme/context';
+import { LoadingSpinner } from '@/components/ui/loading';
 import { haptics } from '@/lib/haptics';
 import { withAlpha } from '@/lib/theme';
 import { Text } from '@/tw';
@@ -53,6 +54,36 @@ export function OfflineChip({ onPress }: { onPress: () => void }) {
         )}
         <Text style={{ fontSize: 12, fontWeight: '600', color }}>Offline</Text>
       </Pressable>
+    </Animated.View>
+  );
+}
+
+/**
+ * "Syncing", next to the task count while the list on screen is the last sync and a
+ * fresh one is on its way. It gives way to the Offline chip if the sync fails.
+ */
+export function SyncingChip() {
+  const { colors } = useTheme();
+  const color = colors.accent;
+  return (
+    <Animated.View
+      entering={FadeIn.duration(200)}
+      exiting={FadeOut.duration(150)}
+      accessible
+      accessibilityLabel="Syncing. Showing your last sync until it finishes"
+      style={{
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 5,
+        height: 22,
+        paddingLeft: IOS ? 7 : 4,
+        paddingRight: 8,
+        borderRadius: 11,
+        borderCurve: 'continuous',
+        backgroundColor: withAlpha(color, IOS ? 0.14 : 0.18),
+      }}>
+      {IOS ? <ActivityIndicator size="small" color={color} style={{ transform: [{ scale: 0.7 }] }} /> : <LoadingSpinner size={18} />}
+      <Text style={{ fontSize: 12, fontWeight: '600', color }}>Syncing</Text>
     </Animated.View>
   );
 }

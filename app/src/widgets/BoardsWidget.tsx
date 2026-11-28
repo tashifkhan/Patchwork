@@ -60,11 +60,11 @@ const BoardsWidgetView = (props: BoardsProps | undefined, env: WidgetEnvironment
   const typeIcon = (type: string | null | undefined) => {
     const name = (type ?? '').toLowerCase();
     if (!name) return null;
-    if (name.includes('bug')) return { symbol: 'ladybug.fill', color: '#E5493A' };
-    if (name.includes('story')) return { symbol: 'bookmark.fill', color: '#63BA3C' };
-    if (name.includes('epic')) return { symbol: 'bolt.fill', color: '#904EE2' };
-    if (name.includes('sub')) return { symbol: 'square.split.2x1.fill', color: '#4BADE8' };
-    return { symbol: 'checkmark.square.fill', color: '#4BADE8' };
+    if (name.includes('bug')) return { symbol: 'ladybug.fill', color: '#E5493A' } as const;
+    if (name.includes('story')) return { symbol: 'bookmark.fill', color: '#63BA3C' } as const;
+    if (name.includes('epic')) return { symbol: 'bolt.fill', color: '#904EE2' } as const;
+    if (name.includes('sub')) return { symbol: 'square.split.2x1.fill', color: '#4BADE8' } as const;
+    return { symbol: 'checkmark.square.fill', color: '#4BADE8' } as const;
   };
 
   // Narrow tiles (medium) skip the priority arrow so the title keeps its room.
@@ -206,4 +206,4 @@ const BoardsWidgetView = (props: BoardsProps | undefined, env: WidgetEnvironment
   );
 };
 
-export default createWidget('BoardsWidget', BoardsWidgetView);
+export default createWidget<BoardsProps>('BoardsWidget', BoardsWidgetView);

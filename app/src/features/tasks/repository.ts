@@ -96,6 +96,31 @@ export interface TaskSnapshot {
   tasks: Task[];
   complete: boolean;
   warnings: string[];
+  /** Read from this device's copy of the last sync, not the servers (see `cachedTaskSnapshot`). */
+  fromCache?: boolean;
+}
+
+/**
+ * The last synced to-dos straight from this device, without touching the network:
+ * every account's cached lists, local to-dos, and anything waiting in the outbox.
+ * Shown while a real sync is still on its way, so a slow connection doesn't mean a
+ * loading screen. Null when there's nothing cached yet (a first launch).
+ */
+export async function cachedTaskSnapshot(): Promise<TaskSnapshot | null> {
+  const accounts = await getAccounts();
+  const [cached, localTasks, outbox] = await Promise.all([
+    Promise.all(accounts.map((account) => cachedRemoteTasks(account.id).catch(() => null))),
+    getLocalTasks().catch(() => []),
+    getEntries().catch(() => null),
+  ]);
+  if (cached.every((tasks) => !tasks) && localTasks.length === 0) return null;
+  const pending = (outbox ?? []).flatMap((entry) => (entry.kind === 'task' ? [pendingTask(entry)] : []));
+  const tasks: Task[] = [];
+  for (const [index, account] of accounts.entries()) {
+    tasks.push(...buildTaskTree([...(cached[index] ?? []), ...pending.filter((task) => task.account_id === account.id)]));
+  }
+  tasks.push(...buildTaskTree(localTasks));
+  return { tasks, complete: false, warnings: [], fromCache: true };
 }
 
 export async function fetchTaskSnapshot(): Promise<TaskSnapshot> {

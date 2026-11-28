@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Widget picker preview. Colours are the wallpaper's (values-v31 wgp_*), written by with-android-widget-extras. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:padding="14dp"
+    android:background="@drawable/wgp_bg">
+<LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:paddingBottom="10dp">
+  <ImageView android:layout_width="18dp" android:layout_height="18dp" android:src="@drawable/wg_board" android:tint="@color/wgp_primary" />
+  <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:text="Mobile app" android:textColor="@color/wgp_on_surface" android:textSize="17sp" android:textStyle="bold" android:maxLines="1" android:ellipsize="end" android:layout_marginStart="8dp" android:layout_weight="1" />
+  <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="0dp" android:layout_marginBottom="6dp" android:background="@drawable/wgp_tile_tertiary_container" android:paddingStart="10dp" android:paddingEnd="10dp" android:paddingTop="3dp" android:paddingBottom="3dp" android:text="Sprint 14 · 3 days left" android:textColor="@color/wgp_on_tertiary_container" android:textSize="11sp" android:textStyle="bold" />
+</LinearLayout>
+<LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:paddingBottom="10dp">
+  <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="0dp" android:layout_marginBottom="6dp" android:background="@drawable/wgp_tile_secondary_container" android:paddingStart="10dp" android:paddingEnd="10dp" android:paddingTop="3dp" android:paddingBottom="3dp" android:text="To do  6" android:textColor="@color/wgp_on_secondary_container" android:textSize="11sp" android:textStyle="bold" />
+  <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="0dp" android:layout_marginStart="6dp" android:layout_marginBottom="6dp" android:background="@drawable/wgp_card" android:paddingStart="10dp" android:paddingEnd="10dp" android:paddingTop="3dp" android:paddingBottom="3dp" android:text="In progress  3" android:textColor="@color/wgp_on_surface_variant" android:textSize="11sp" android:textStyle="bold" />
+  <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="0dp" android:layout_marginStart="6dp" android:layout_marginBottom="6dp" android:background="@drawable/wgp_card" android:paddingStart="10dp" android:paddingEnd="10dp" android:paddingTop="3dp" android:paddingBottom="3dp" android:text="Done  12" android:textColor="@color/wgp_on_surface_variant" android:textSize="11sp" android:textStyle="bold" />
+</LinearLayout>
+<LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="0dp" android:orientation="horizontal" android:gravity="center_vertical" android:background="@drawable/wgp_card" android:padding="12dp">
+  <FrameLayout android:layout_width="10dp" android:layout_height="10dp" android:background="@drawable/wgp_dot_primary" />
+  <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginStart="12dp" android:orientation="vertical">
+    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Fix login crash on Android 15" android:textColor="@color/wgp_on_surface" android:textSize="14sp" android:maxLines="1" android:ellipsize="end" />
+    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="SCRUM-266  ·  Bug  ·  Due today" android:textColor="@color/wgp_on_surface_variant" android:textSize="12sp" android:maxLines="1" android:ellipsize="end" />
+  </LinearLayout>
+</LinearLayout>
+<LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="3dp" android:orientation="horizontal" android:gravity="center_vertical" android:background="@drawable/wgp_card" android:padding="12dp">
+  <FrameLayout android:layout_width="10dp" android:layout_height="10dp" android:background="@drawable/wgp_dot_primary" />
+  <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginStart="12dp" android:orientation="vertical">
+    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Widget picker previews" android:textColor="@color/wgp_on_surface" android:textSize="14sp" android:maxLines="1" android:ellipsize="end" />
+    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="SCRUM-271  ·  Story" android:textColor="@color/wgp_on_surface_variant" android:textSize="12sp" android:maxLines="1" android:ellipsize="end" />
+  </LinearLayout>
+</LinearLayout>
+<LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="3dp" android:orientation="horizontal" android:gravity="center_vertical" android:background="@drawable/wgp_card" android:padding="12dp">
+  <FrameLayout android:layout_width="10dp" android:layout_height="10dp" android:background="@drawable/wgp_dot_primary" />
+  <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginStart="12dp" android:orientation="vertical">
+    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Calendar pinch to zoom" android:textColor="@color/wgp_on_surface" android:textSize="14sp" android:maxLines="1" android:ellipsize="end" />
+    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="SCRUM-273  ·  Story" android:textColor="@color/wgp_on_surface_variant" android:textSize="12sp" android:maxLines="1" android:ellipsize="end" />
+  </LinearLayout>
+</LinearLayout>
+</LinearLayout>

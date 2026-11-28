@@ -8,14 +8,14 @@ import { haptics } from '@/lib/haptics';
 import { Text, View } from '@/tw';
 
 import type { ListHeroProps } from './list-hero-types';
-import { OfflineChip } from './offline-chip';
+import { OfflineChip, SyncingChip } from './offline-chip';
 
 /**
  * Android: the list name as a Material 3 Expressive selector: a large title
  * with a tonal chevron and the count under it. The whole row gives under a
  * finger. Tapping opens My lists, the app's one list switcher.
  */
-export function ListHero({ title, subtitle, onPress, onOfflinePress }: ListHeroProps) {
+export function ListHero({ title, subtitle, onPress, onOfflinePress, syncing }: ListHeroProps) {
   const { colors } = useTheme();
   const press = useElasticPress({ maxStretch: 0.02, maxTranslate: 1.5, pressedScale: 0.97, releaseOnDrag: true });
 
@@ -62,7 +62,7 @@ export function ListHero({ title, subtitle, onPress, onOfflinePress }: ListHeroP
               <Text key={subtitle} numberOfLines={1} style={{ flexShrink: 1, fontSize: 14, color: colors.text2 }}>
                 {subtitle}
               </Text>
-              {onOfflinePress ? <OfflineChip onPress={onOfflinePress} /> : null}
+              {onOfflinePress ? <OfflineChip onPress={onOfflinePress} /> : syncing ? <SyncingChip /> : null}
             </View>
           </View>
       </Pressable>

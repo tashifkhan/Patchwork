@@ -17,7 +17,9 @@ import { OnboardingGate } from '@/components/onboarding/onboarding';
 import { PatchMascot } from '@/components/mascot/patch-mascot';
 import { ConfettiHost } from '@/components/ui/confetti';
 import { useReconnectSync } from '@/hooks/use-offline';
-import { taskQuery } from '@/features/tasks/queries';
+import { seedTasksFromCache, taskQuery } from '@/features/tasks/queries';
+import { useSyncToasts } from '@/features/sync/sync-toasts';
+import { ToastHost } from '@/components/ui/toast';
 import { loadCustomFonts } from '@/lib/fonts';
 import { DURATION } from '@/lib/motion';
 import { loadOutbox, useOutboxStore } from '@/features/sync/outbox';
@@ -50,6 +52,9 @@ SplashScreen.setOptions({ duration: DURATION.medium1, fade: true });
  * genuine fault.
  */
 const HYDRATION_TIMEOUT = 4000;
+
+// Start reading the last sync before rendering, alongside the network fetch.
+if (process.env.EXPO_OS !== 'web') void seedTasksFromCache(queryClient);
 
 export default function RootLayout() {
   const hydrated = useSettingsStore((state) => state.hydrated);
@@ -88,7 +93,10 @@ export default function RootLayout() {
           stopObserver = observer.startWidgetObserver();
           return background.registerWidgetBackgroundRefresh();
         })
-        .catch(() => {});
+        .catch((error) => {
+          // Widgets are optional; say why they stopped updating instead of failing silently.
+          console.warn('Widget observer failed to start', error);
+        });
     }
     return () => {
       active = false;
@@ -164,6 +172,7 @@ export default function RootLayout() {
               <Stack.Screen name="scan" options={{ presentation: 'fullScreenModal', headerShown: false }} />
             </Stack>
             <ConfettiHost />
+            <ToastHost />
             <OnboardingGate />
             {process.env.EXPO_OS !== 'web' ? <AppLockGate /> : null}
             <AnimatedSplash ready={ready} onLayout={() => setOverlayShown(true)} />
@@ -213,6 +222,9 @@ function NativeRuntimeCoordinator() {
 
   // Offline: keep showing the cache, and resync on our own once it's back.
   useReconnectSync();
+
+  // A toast says what's happening if a sync drags on.
+  useSyncToasts();
 
   // Quick actions, Siri and assistant requests queued while JS wasn't running.
   useShortcutActions();

@@ -6,8 +6,6 @@ import Animated, {
   FadeIn,
   FadeOut,
   ReduceMotion,
-  SlideInLeft,
-  SlideInRight,
   useAnimatedStyle,
   withSpring,
 } from 'react-native-reanimated';
@@ -20,7 +18,7 @@ import { RiseIn } from '@/components/ui/motion';
 import { SegmentedChoice } from '@/components/ui/segmented-choice';
 import { Switch } from '@/components/ui/switch';
 import { haptics } from '@/lib/haptics';
-import { PAISA } from '@/lib/motion';
+import { sideEnter, sideExit } from '@/lib/motion';
 import { COLOR_PALETTES } from '@/lib/palettes';
 import { listTone } from '@/lib/smart-lists';
 import { withAlpha } from '@/lib/theme';
@@ -84,11 +82,8 @@ function Onboarding() {
     return () => sub.remove();
   }, [index]);
 
-  const entering = (forward ? SlideInRight : SlideInLeft)
-    .springify()
-    .damping(PAISA.rise.damping)
-    .stiffness(PAISA.rise.stiffness)
-    .reduceMotion(ReduceMotion.System);
+  const entering = sideEnter(forward ? 1 : -1);
+  const exiting = sideExit(forward ? 1 : -1);
 
   return (
     <View
@@ -101,7 +96,7 @@ function Onboarding() {
           <TopBar progress={index / (STEPS.length - 1)} onBack={back} onSkip={() => finish()} />
         )}
 
-        <Animated.View key={step} entering={entering} style={{ flex: 1 }}>
+        <Animated.View key={step} entering={entering} exiting={exiting} style={{ flex: 1 }}>
           <ScrollView
             style={{ flex: 1 }}
             contentContainerStyle={{ flexGrow: 1, paddingHorizontal: 24, paddingBottom: 16 }}
