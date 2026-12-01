@@ -2,6 +2,14 @@
 
 All notable changes to Patchwork. Versions follow semver, and each section is the source for that tag's GitHub release body.
 
+## [1.16.0] - 2026-12-01
+
+### Added
+
+- On Android, a back swipe previews leaving the current screen. From the main Tasks screen, Android can preview the home screen. Back still closes an open task card or leaves selection mode first.
+- Connect Tasks.org Cloud with a generated app password, or share lists with OpenTasks by connecting Patchwork to the same CalDAV server you use in DAVx⁵.
+- The CalDAV service picker fills in known server addresses, including Fastmail, mailbox.org, and Posteo. Choose Other CalDAV for a server that isn't listed.
+
 ## [1.15.0] - 2026-11-29
 
 ### Added

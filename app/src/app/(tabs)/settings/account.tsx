@@ -14,7 +14,7 @@ import * as WebBrowser from 'expo-web-browser';
 import { Platform, Pressable } from 'react-native';
 
 import { validateCalDavAccount } from '@/api/caldav/client';
-import { CalDavServiceMenu, type CalDavService } from '@/components/settings/caldav-service-menu';
+import { calDavPreset, CalDavServiceMenu, type CalDavService } from '@/components/settings/caldav-service-menu';
 import {
   HeaderTextButton,
   SETTINGS_IOS,
@@ -35,7 +35,6 @@ import {
   deleteAccount,
   getAccount,
   saveAccount,
-  type ServerType,
 } from '@/lib/credentials';
 import { queryKeys } from '@/lib/query-client';
 import { Text, View } from '@/tw';
@@ -52,21 +51,16 @@ export default function AccountEditor() {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
-  const [caldavUrl, setCalDavUrl] = useState('');
-  const [iCloudUrl, setICloudUrl] = useState(ICLOUD_CALDAV_URL);
-  const [accountType, setAccountType] = useState<ServerType | 'icloud'>('nextcloud');
+  const [baseUrl, setBaseUrl] = useState('');
+  const [service, setService] = useState<CalDavService>('nextcloud');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [removeVisible, setRemoveVisible] = useState(false);
   const [saving, setSaving] = useState(false);
   const [testing, setTesting] = useState(false);
   const [connectionStatus, setConnectionStatus] = useState<'ok' | null>(null);
   const [loadingAccount, setLoadingAccount] = useState(!!id);
-  const service = accountType === 'nextcloud' || accountType === 'owncloud' || accountType === 'icloud'
-    ? accountType
-    : 'other';
-  const isICloud = service === 'icloud';
-  const baseUrl = isICloud ? iCloudUrl : caldavUrl;
-  const serverType = accountType === 'icloud' ? 'other' : accountType;
+  const preset = calDavPreset(service);
+  const serverType = service === 'icloud' ? 'other' : service;
 
   useEffect(() => {
     if (!id) return;
@@ -77,10 +71,8 @@ export default function AccountEditor() {
         setDisplayName(account.displayName);
         setUsername(account.username);
         setPassword(account.appPassword);
-        const iCloud = isICloudUrl(account.baseUrl);
-        setAccountType(iCloud ? 'icloud' : account.serverType);
-        if (iCloud) setICloudUrl(account.baseUrl);
-        else setCalDavUrl(account.baseUrl);
+        setService(isICloudUrl(account.baseUrl) ? 'icloud' : account.serverType === 'unknown' ? 'other' : account.serverType);
+        setBaseUrl(account.baseUrl);
       })
       .finally(() => {
         if (active) setLoadingAccount(false);
@@ -274,7 +266,11 @@ export default function AccountEditor() {
                 value={service}
                 onChange={(next) => {
                   if (next === service) return;
-                  setAccountType(next);
+                  const currentUrl = baseUrl.trim().replace(/\/+$/, '');
+                  if (!currentUrl || currentUrl === preset.url) {
+                    setBaseUrl(calDavPreset(next).url ?? '');
+                  }
+                  setService(next);
                   setConnectionStatus(null);
                 }}
               />
@@ -283,18 +279,18 @@ export default function AccountEditor() {
               label={ios ? 'URL' : 'Server URL'}
               icon="web"
               value={baseUrl}
-              onChangeText={isICloud ? setICloudUrl : setCalDavUrl}
-              placeholder={isICloud ? ICLOUD_CALDAV_URL : 'https://cloud.example.com'}
+              onChangeText={setBaseUrl}
+              placeholder={preset.placeholder ?? preset.url ?? 'https://cloud.example.com'}
               keyboardType="url"
               autoCapitalize="none"
               autoComplete="off"
               textContentType="URL"
               returnKeyType="next"
             />
-            {isICloud ? (
+            {preset.accountUrl ? (
               <SettingsActionRow
                 title="Create an app-specific password"
-                onPress={() => void WebBrowser.openBrowserAsync('https://account.apple.com').catch(() => {})}
+                onPress={() => openPasswordSettings(preset.accountUrl)}
               />
             ) : null}
           </FormSection>
@@ -434,7 +430,6 @@ export default function AccountEditor() {
 }
 
 const INTRO = 'Connect a CalDAV account to sync your to-dos.';
-const ICLOUD_CALDAV_URL = 'https://caldav.icloud.com';
 
 const SERVICE_NOTE: Record<CalDavService, string> = {
   nextcloud: 'Create an app password in your Nextcloud security settings.',
@@ -443,8 +438,22 @@ const SERVICE_NOTE: Record<CalDavService, string> = {
     Platform.OS === 'ios'
       ? 'Use your Apple Account email and an app-specific password. For upgraded lists, turn on Apple Reminders in Settings, Calendars and reminders.'
       : 'Use your Apple Account email and an app-specific password. iCloud only shares older reminder lists over CalDAV.',
+  tasksorg: 'Generate a username and password in your Tasks.org Cloud account. Use the server URL shown with those credentials.',
+  opentasks: 'Use the CalDAV server URL and credentials from your DAVx⁵ account. Tasks stored only on the device stay in OpenTasks.',
+  fastmail: 'Use your Fastmail address and an app password with CalDAV access.',
+  mailbox: 'Use your mailbox.org address and an app password if you have two-factor sign-in enabled.',
+  posteo: 'Use your Posteo address and password.',
+  radicale: 'Enter the URL of your Radicale server.',
+  baikal: 'Enter the DAV URL of your Baïkal server.',
+  synology: 'Enter the CalDAV address shown in Synology Calendar.',
+  openxchange: 'Enter the CalDAV URL from your Open-Xchange provider.',
+  sabredav: 'Enter the DAV URL of your SabreDAV server.',
   other: 'Enter your provider’s CalDAV address. Use an app password if available.',
 };
+
+function openPasswordSettings(url?: string) {
+  if (url) void WebBrowser.openBrowserAsync(url).catch(() => {});
+}
 
 function isICloudUrl(value: string) {
   try {

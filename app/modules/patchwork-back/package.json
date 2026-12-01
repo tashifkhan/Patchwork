@@ -1,0 +1,10 @@
+{
+  "name": "patchwork-back",
+  "version": "1.0.0",
+  "description": "Android predictive back: system back-to-home when idle, gesture progress to JS otherwise",
+  "main": "src/index.ts",
+  "license": "MIT",
+  "author": "Patchwork",
+  "homepage": "https://github.com/tashifkhan/patchwork",
+  "private": true
+}

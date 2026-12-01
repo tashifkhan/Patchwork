@@ -6,6 +6,12 @@
 export type ServerType =
   | 'nextcloud'
   | 'owncloud'
+  | 'tasksorg'
+  | 'opentasks'
+  | 'fastmail'
+  | 'posteo'
+  | 'radicale'
+  | 'baikal'
   | 'sabredav'
   | 'mailbox'
   | 'openxchange'

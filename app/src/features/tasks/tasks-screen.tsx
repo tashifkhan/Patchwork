@@ -1,11 +1,10 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { Stack, router, useLocalSearchParams } from 'expo-router';
+import { Stack, router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { GlassView, isLiquidGlassAvailable } from 'expo-glass-effect';
 import { SymbolView } from 'expo-symbols';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  BackHandler,
   Keyboard,
   Modal,
   Platform,
@@ -16,6 +15,7 @@ import {
 
 import { ApiError } from '@/api/error';
 import type { GitHubIssue, Task } from '@/api/types';
+import { registerBackHandler } from '@/components/predictive-back';
 import { useTheme } from '@/components/theme/context';
 import { CreateTaskListForm } from '@/features/tasks/create-task-list-form';
 import { DraggableColumn } from '@/features/tasks/draggable-column';
@@ -535,21 +535,19 @@ export default function TasksScreen() {
   }, []);
 
   // Android back leaves select mode first.
-  useEffect(() => {
+  useFocusEffect(useCallback(() => {
     if (selection == null) return;
-    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+    return registerBackHandler(() => {
       setSelection(null);
       return true;
     });
-    return () => sub.remove();
-  }, [selection]);
+  }, [selection]));
 
   // Android back folds the open card instead of leaving the screen.
-  useEffect(() => {
+  useFocusEffect(useCallback(() => {
     if (expandedId == null) return;
-    const sub = BackHandler.addEventListener('hardwareBackPress', () => closeCard());
-    return () => sub.remove();
-  }, [closeCard, expandedId]);
+    return registerBackHandler(closeCard);
+  }, [closeCard, expandedId]));
 
   // Every account that can own a list, plus this device.
   const listAccounts = useMemo(() => {

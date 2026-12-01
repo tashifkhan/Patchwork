@@ -14,6 +14,7 @@ import { ThemeProvider } from '@/components/theme/provider';
 import { KeyboardProvider } from '@/components/ui/keyboard';
 import { AppLockGate } from '@/components/app-lock';
 import { OnboardingGate } from '@/components/onboarding/onboarding';
+import { PredictiveBackRoot } from '@/components/predictive-back';
 import { PatchMascot } from '@/components/mascot/patch-mascot';
 import { ConfettiHost } from '@/components/ui/confetti';
 import { useReconnectSync } from '@/hooks/use-offline';
@@ -112,65 +113,67 @@ export default function RootLayout() {
         <QueryClientProvider client={queryClient}>
           <NativeRuntimeCoordinator />
           <ThemeProvider>
-            <Stack
-              screenOptions={{
-                headerShown: false,
-                ...(Platform.OS === 'android' ? { animation: ANDROID_PUSH } : null),
-                // iOS: the round glass chevron with no label, as in Settings, on
-                // every screen pushed here (review, scan...).
-                ...(Platform.OS === 'ios' ? { headerBackButtonDisplayMode: 'minimal' as const } : null),
-              }}>
-              <Stack.Screen name="(tabs)" options={{ headerShown: false, title: 'Tasks' }} />
-              <Stack.Screen
-                name="new-task"
-                // Android creates on a full page that slides in; iOS keeps the form sheet.
-                options={Platform.OS === 'android' ? { headerShown: false } : sheetScreenOptions([0.72, 1.0], 'New Task')}
-              />
-              {/*
-                Root-level so it can be presented over the `new-task` sheet. While
-                it lived in `(tabs)/(tasks)` the push targeted a navigator sitting
-                below the sheet, which made the picker unreachable while creating.
-              */}
-              <Stack.Screen name="tags" options={sheetScreenOptions([0.72, 1.0], 'Tags')} />
-              {/*
-                AI import review. Pushed from the add dialog (natural language or a
-                photo); nothing is written until the user taps Create.
-              */}
-              <Stack.Screen
-                name="ai-review"
-                options={{ headerShown: true, headerLargeTitle: false, title: 'Review tasks' }}
-              />
-              <Stack.Screen
-                name="new-card"
-                options={sheetScreenOptions([0.72, 1.0], 'New Card')}
-              />
-              <Stack.Screen
-                name="new-issue"
-                options={sheetScreenOptions([0.72, 1.0], 'New Issue')}
-              />
-              <Stack.Screen
-                name="new-board"
-                options={sheetScreenOptions([0.55, 0.85], 'New Board')}
-              />
-              <Stack.Screen
-                name="column"
-                options={sheetScreenOptions([0.55, 0.85], 'Column')}
-              />
-              <Stack.Screen
-                name="reorder-columns"
-                options={sheetScreenOptions([0.6, 1.0], 'Reorder Columns')}
-              />
-              <Stack.Screen
-                name="edit-list"
-                options={sheetScreenOptions([0.55, 0.85], 'Edit List')}
-              />
-              <Stack.Screen name="pomodoro" options={sheetScreenOptions([0.72, 1.0], 'Focus')} />
-              <Stack.Screen name="brain-dump" options={sheetScreenOptions([0.85, 1.0], 'Brain dump')} />
-              <Stack.Screen name="share-tasks" options={sheetScreenOptions([0.85, 1.0], 'Share')} />
-              <Stack.Screen name="list-text" options={sheetScreenOptions([1.0], 'Edit as text')} />
-              <Stack.Screen name="lists" options={{ title: 'Lists' }} />
-              <Stack.Screen name="scan" options={{ presentation: 'fullScreenModal', headerShown: false }} />
-            </Stack>
+            <PredictiveBackRoot>
+              <Stack
+                screenOptions={{
+                  headerShown: false,
+                  ...(Platform.OS === 'android' ? { animation: ANDROID_PUSH } : null),
+                  // iOS: the round glass chevron with no label, as in Settings, on
+                  // every screen pushed here (review, scan...).
+                  ...(Platform.OS === 'ios' ? { headerBackButtonDisplayMode: 'minimal' as const } : null),
+                }}>
+                <Stack.Screen name="(tabs)" options={{ headerShown: false, title: 'Tasks' }} />
+                <Stack.Screen
+                  name="new-task"
+                  // Android creates on a full page that slides in; iOS keeps the form sheet.
+                  options={Platform.OS === 'android' ? { headerShown: false } : sheetScreenOptions([0.72, 1.0], 'New Task')}
+                />
+                {/*
+                  Root-level so it can be presented over the `new-task` sheet. While
+                  it lived in `(tabs)/(tasks)` the push targeted a navigator sitting
+                  below the sheet, which made the picker unreachable while creating.
+                */}
+                <Stack.Screen name="tags" options={sheetScreenOptions([0.72, 1.0], 'Tags')} />
+                {/*
+                  AI import review. Pushed from the add dialog (natural language or a
+                  photo); nothing is written until the user taps Create.
+                */}
+                <Stack.Screen
+                  name="ai-review"
+                  options={{ headerShown: true, headerLargeTitle: false, title: 'Review tasks' }}
+                />
+                <Stack.Screen
+                  name="new-card"
+                  options={sheetScreenOptions([0.72, 1.0], 'New Card')}
+                />
+                <Stack.Screen
+                  name="new-issue"
+                  options={sheetScreenOptions([0.72, 1.0], 'New Issue')}
+                />
+                <Stack.Screen
+                  name="new-board"
+                  options={sheetScreenOptions([0.55, 0.85], 'New Board')}
+                />
+                <Stack.Screen
+                  name="column"
+                  options={sheetScreenOptions([0.55, 0.85], 'Column')}
+                />
+                <Stack.Screen
+                  name="reorder-columns"
+                  options={sheetScreenOptions([0.6, 1.0], 'Reorder Columns')}
+                />
+                <Stack.Screen
+                  name="edit-list"
+                  options={sheetScreenOptions([0.55, 0.85], 'Edit List')}
+                />
+                <Stack.Screen name="pomodoro" options={sheetScreenOptions([0.72, 1.0], 'Focus')} />
+                <Stack.Screen name="brain-dump" options={sheetScreenOptions([0.85, 1.0], 'Brain dump')} />
+                <Stack.Screen name="share-tasks" options={sheetScreenOptions([0.85, 1.0], 'Share')} />
+                <Stack.Screen name="list-text" options={sheetScreenOptions([1.0], 'Edit as text')} />
+                <Stack.Screen name="lists" options={{ title: 'Lists' }} />
+                <Stack.Screen name="scan" options={{ presentation: 'fullScreenModal', headerShown: false }} />
+              </Stack>
+            </PredictiveBackRoot>
             <ConfettiHost />
             <ToastHost />
             <OnboardingGate />

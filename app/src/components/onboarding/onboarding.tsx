@@ -1,7 +1,7 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { type ReactNode, useEffect, useState } from 'react';
-import { BackHandler, Platform, Pressable, ScrollView, useWindowDimensions } from 'react-native';
+import { Platform, Pressable, ScrollView, useWindowDimensions } from 'react-native';
 import Animated, {
   FadeIn,
   FadeOut,
@@ -11,6 +11,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { registerBackHandler } from '@/components/predictive-back';
 import { PatchMascot, type MascotMood } from '@/components/mascot/patch-mascot';
 import { useTheme } from '@/components/theme/context';
 import { Button } from '@/components/ui/button';
@@ -75,11 +76,10 @@ function Onboarding() {
 
   useEffect(() => {
     if (index === 0) return;
-    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+    return registerBackHandler(() => {
       back();
       return true;
     });
-    return () => sub.remove();
   }, [index]);
 
   const entering = sideEnter(forward ? 1 : -1);

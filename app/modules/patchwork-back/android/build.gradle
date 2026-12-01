@@ -1,0 +1,20 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'codes.tashhif.patchwork'
+version = '1.0.0'
+
+android {
+  namespace "expo.modules.patchworkback"
+  defaultConfig {
+    consumerProguardFiles 'proguard-rules.pro'
+  }
+}
+
+dependencies {
+  // OnBackPressedCallback with BackEventCompat progress (predictive back).
+  implementation 'androidx.activity:activity-ktx:1.11.0'
+  implementation 'com.facebook.react:react-android'
+}
