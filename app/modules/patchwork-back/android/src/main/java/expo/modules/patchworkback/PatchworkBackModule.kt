@@ -1,10 +1,11 @@
 package expo.modules.patchworkback
 
-import android.os.Build
+import android.app.Activity
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import androidx.activity.BackEventCompat
+import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import com.facebook.react.ReactActivity
 import expo.modules.kotlin.modules.Module
@@ -24,16 +25,18 @@ import java.lang.ref.WeakReference
  * - Enabled otherwise. It streams start/progress/cancel to JS for an in-app
  *   preview and, on release, hands the press to React Native as before, so
  *   BackHandler listeners and React Navigation run unchanged.
+ *
+ * A press no JS listener takes ends in BackHandler.exitApp. The JS side routes
+ * that to [systemBack], which runs the default back with this callback off.
+ * Without that, the default back would go through the dispatcher, find this
+ * callback enabled and send the press straight back to JS.
  */
 class PatchworkBackModule : Module() {
   private val main = Handler(Looper.getMainLooper())
   private var installedOn: WeakReference<ReactActivity>? = null
   private var callback: InterceptCallback? = null
-  private var reactCallback: OnBackPressedCallback? = null
   /** What JS last asked for. */
-  private var wanted = true
-  /** A press is on its way to JS; keep the callback off until JS confirms. */
-  private var awaitingJs = false
+  private var wanted = false
 
   override fun definition() = ModuleDefinition {
     Name("PatchworkBack")
@@ -42,103 +45,109 @@ class PatchworkBackModule : Module() {
 
     OnCreate { main.post { install() } }
     OnActivityEntersForeground { main.post { install() } }
-    OnDestroy { main.post { uninstall() } }
+    OnDestroy {
+      main.post {
+        callback?.remove()
+        callback = null
+        installedOn = null
+      }
+    }
 
     /** Whether the app handles back right now. */
     Function("setIntercept") { enabled: Boolean ->
       main.post {
         wanted = enabled
         install()
-        if (!awaitingJs) callback?.isEnabled = enabled
+        callback?.isEnabled = enabled
       }
     }
 
-    /** JS finished handling a press it was sent. */
-    Function("pressHandled") {
+    /** Run the platform's default back (finish, or move the task to the background). */
+    Function("systemBack") {
       main.post {
-        awaitingJs = false
-        callback?.isEnabled = wanted
+        val activity = installedOn?.get() ?: appContext.currentActivity as? ReactActivity ?: return@post
+        withCallbackOff { activity.invokeDefaultOnBackPressed() }
       }
     }
   }
 
   private fun install() {
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
     val activity = appContext.currentActivity as? ReactActivity ?: return
     if (installedOn?.get() === activity && callback != null) return
-    uninstall()
+    callback?.remove()
+    callback = null
     // Remove React Native's always-on callback. If its field ever moves, stop
     // here and leave the stock behaviour in place.
-    val original = findReactCallback(activity) ?: run {
+    val reactCallback = findReactCallback(activity) ?: run {
       Log.w(TAG, "ReactActivity back callback not found; keeping stock back handling")
       return
     }
-    original.remove()
-    reactCallback = original
+    reactCallback.remove()
     val ours = InterceptCallback(activity)
-    ours.isEnabled = wanted && !awaitingJs
-    activity.onBackPressedDispatcher.addCallback(activity, ours)
+    ours.isEnabled = wanted
+    (activity as ComponentActivity).onBackPressedDispatcher.addCallback(activity, ours)
     callback = ours
     installedOn = WeakReference(activity)
+    Log.i(TAG, "Predictive back installed (intercept=$wanted)")
   }
 
-  private fun uninstall() {
-    callback?.remove()
-    callback = null
-    val activity = installedOn?.get()
-    val original = reactCallback
-    if (activity != null && !activity.isDestroyed && original != null) {
-      original.isEnabled = true
-      activity.onBackPressedDispatcher.addCallback(activity, original)
+  /** Matched by type, so it survives R8 renaming the field in release builds. */
+  private fun findReactCallback(activity: ReactActivity): OnBackPressedCallback? =
+    try {
+      val field = ReactActivity::class.java.declaredFields.firstOrNull {
+        OnBackPressedCallback::class.java.isAssignableFrom(it.type)
+      } ?: return null
+      field.isAccessible = true
+      field.get(activity) as? OnBackPressedCallback
+    } catch (_: Throwable) {
+      null
     }
-    installedOn = null
-    reactCallback = null
-    awaitingJs = false
-  }
 
-  private fun findReactCallback(activity: ReactActivity): OnBackPressedCallback? = runCatching {
-    ReactActivity::class.java.declaredFields.firstOrNull {
-      OnBackPressedCallback::class.java.isAssignableFrom(it.type)
-    }?.apply { isAccessible = true }?.get(activity) as? OnBackPressedCallback
-  }.getOrNull()
+  /**
+   * Anything that reaches the dispatcher inside [block] goes to the system.
+   * Afterwards the callback goes back to what JS asked for.
+   */
+  private inline fun withCallbackOff(block: () -> Unit) {
+    val ours = callback
+    ours?.isEnabled = false
+    try {
+      block()
+    } finally {
+      // JS may have swapped the callback inside block; only touch our own.
+      if (ours != null && ours === callback) ours.isEnabled = wanted
+    }
+  }
 
   private inner class InterceptCallback(activity: ReactActivity) : OnBackPressedCallback(false) {
     private val activityRef = WeakReference(activity)
 
     override fun handleOnBackStarted(backEvent: BackEventCompat) {
-      sendEvent("onBackStart", mapOf("edge" to edgeName(backEvent), "progress" to backEvent.progress.toDouble()))
+      sendEvent("onBackStart", gesture(backEvent))
     }
 
     override fun handleOnBackProgressed(backEvent: BackEventCompat) {
-      sendEvent("onBackProgress", mapOf("edge" to edgeName(backEvent), "progress" to backEvent.progress.toDouble()))
+      sendEvent("onBackProgress", gesture(backEvent))
     }
 
     override fun handleOnBackCancelled() {
       sendEvent("onBackCancel", emptyMap<String, Any>())
     }
 
+    @Suppress("DEPRECATION")
     override fun handleOnBackPressed() {
       val activity = activityRef.get() ?: return
       sendEvent("onBackCommit", emptyMap<String, Any>())
-      // Off until JS answers. If no JS listener takes the press, React Native
-      // calls invokeDefaultOnBackPressed, which goes back through the
-      // dispatcher; with this callback off it reaches the system instead of
-      // looping back here.
-      awaitingJs = true
-      isEnabled = false
-      activity.onBackPressed()
-      // Never strand the app without back handling if JS stays silent.
-      main.postDelayed({
-        if (callback === this && awaitingJs) {
-          awaitingJs = false
-          isEnabled = wanted
-        }
-      }, 1_000)
+      // ReactActivity.onBackPressed emits hardwareBackPress to JS. With no
+      // React context loaded (a dev reload) it falls through to the
+      // dispatcher instead, so keep this callback off or it would recurse.
+      withCallbackOff { activity.onBackPressed() }
     }
   }
 
-  private fun edgeName(event: BackEventCompat) =
-    if (event.swipeEdge == BackEventCompat.EDGE_RIGHT) "right" else "left"
+  private fun gesture(event: BackEventCompat) = mapOf(
+    "edge" to if (event.swipeEdge == BackEventCompat.EDGE_RIGHT) "right" else "left",
+    "progress" to event.progress.toDouble(),
+  )
 
   private companion object {
     const val TAG = "PatchworkBack"
