@@ -2,6 +2,20 @@
 
 All notable changes to Patchwork. Versions follow semver, and each section is the source for that tag's GitHub release body.
 
+## [1.17.0] - 2026-12-15
+
+### Added
+
+- Jira boards have an assistant you can type or talk to. Tap the sparkle button, or on iOS choose Talk to Board, and ask for what you want: new issues and subtasks, column and sprint moves, field edits, assignees by name, closing, reparenting or deleting. Each step shows as a card you can switch off, and nothing reaches Jira until you tap Apply. Deletes ask a second time.
+- After applying, the assistant can open every changed issue in turn, with previous and next buttons on the issue page.
+- The Jira issue page has a subtask section with a progress bar. Tick a subtask to finish or reopen it, or add the next one inline.
+- Make an issue a subtask of another from its page or from the board's Move sheet, and turn a subtask back into its own issue.
+- Import Slack Lists as tasks. Connect Slack under Settings, paste each list's link, then choose Import from Slack in My lists. Imports go into a list called Slack with the Slack logo, and each task links back to its item. Slack Lists need a paid Slack plan.
+
+### Fixed
+
+- On Android, pressing back on the main Tasks screen closes the app every time. Before, a press could bounce back into Patchwork and do nothing.
+
 ## [1.16.0] - 2026-12-01
 
 ### Added
