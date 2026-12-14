@@ -18,6 +18,7 @@ export default function DeckLayout() {
       <Stack.Screen name="board/[ref]" options={{ title: 'Board', headerShown: false }} />
       <Stack.Screen name="card/[cardId]" options={{ title: 'Card', headerLargeTitle: false }} />
       <Stack.Screen name="issue/[key]" options={{ title: 'Issue', headerLargeTitle: false }} />
+      <Stack.Screen name="assistant/[ref]" options={{ title: 'Board assistant', headerLargeTitle: false }} />
     </Stack>
   );
 }

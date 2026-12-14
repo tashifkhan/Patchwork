@@ -4,7 +4,7 @@ import { Image } from 'expo-image';
 import { Stack, router, useLocalSearchParams } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
 import { useMemo, useState } from 'react';
-import { Platform } from 'react-native';
+import { Platform, Pressable } from 'react-native';
 
 import {
   applyJiraTransition,
@@ -12,6 +12,7 @@ import {
   boardHasSprints,
   deleteJiraIssue,
   fetchJiraComponents,
+  fetchJiraSubtaskTypes,
   fetchJiraIssue,
   fetchJiraPriorities,
   fetchJiraIssueSprint,
@@ -29,8 +30,12 @@ import {
   type JiraIssuePatch,
   type JiraIssueSprintInfo,
   type JiraSprint,
+  type JiraSubtask,
   type JiraUser,
 } from '@/api/jira';
+import { ParentPickerSheet } from '@/components/boards/parent-picker-sheet';
+import { SubtaskSection } from '@/components/boards/subtask-section';
+import { useJiraSubtaskActions } from '@/features/boards/use-jira-subtasks';
 import { AdfViewer } from '@/components/boards/adf-viewer';
 import {
   DetailRow,
@@ -74,12 +79,15 @@ const issueKey = (accountId: string, key: string) => ['jira', 'issue', accountId
  * away, as they do in Jira.
  */
 export default function JiraIssueScreen() {
-  const { key = '', account, board } = useLocalSearchParams<{
+  const { key = '', account, board, queue } = useLocalSearchParams<{
     key: string;
     account?: string;
     /** The scrum board it was opened from, for the Sprint row. */
     board?: string;
+    /** Issues to review one after another (comma-separated keys), e.g. after the board assistant. */
+    queue?: string;
   }>();
+  const queueKeys = useMemo(() => (queue ? queue.split(',').filter(Boolean) : []), [queue]);
   const accounts = useJiraAccounts();
   const status = useJiraSessionStore((store) => store.state.status);
   const credentials =
@@ -147,6 +155,7 @@ export default function JiraIssueScreen() {
       credentials={credentials}
       issue={issue.data}
       boardId={board ? Number(board) : undefined}
+      queue={queueKeys.length > 1 ? queueKeys : undefined}
     />
   );
 }
@@ -155,10 +164,13 @@ function IssueEditor({
   credentials,
   issue,
   boardId,
+  queue,
 }: {
   credentials: JiraCredentials;
   issue: JiraIssueDetail;
   boardId?: number;
+  /** Several issues being reviewed in a row; this one is somewhere in it. */
+  queue?: string[];
 }) {
   const client = useQueryClient();
   const headers = useMemo(() => jiraImageHeaders(credentials), [credentials]);
@@ -177,8 +189,12 @@ function IssueEditor({
   const [priority, setPriority] = useState(issue.priority);
   const [components, setComponents] = useState<JiraComponent[]>(issue.components);
   const [picker, setPicker] = useState<
-    'status' | 'priority' | 'assignee' | 'reporter' | 'components' | 'board' | 'sprint' | null
+    'status' | 'priority' | 'assignee' | 'reporter' | 'components' | 'board' | 'sprint' | 'parent' | null
   >(null);
+  // A sub-task's ⋯ menu, and which issue the "Move under" picker is moving.
+  const [subtaskMenu, setSubtaskMenu] = useState<JiraSubtask | null>(null);
+  const [reparenting, setReparenting] = useState<{ key: string; fromParentKey?: string } | null>(null);
+  const [promoteVisible, setPromoteVisible] = useState(false);
   const assignees = useJiraPeople(credentials, { kind: 'assignable', issueKey: issue.key }, picker === 'assignee');
   const reporters = useJiraPeople(credentials, { kind: 'anyone' }, picker === 'reporter');
   const projectComponents = useQuery({
@@ -232,6 +248,31 @@ function IssueEditor({
   const showSprint = canMoveSprint || currentSprint != null;
   const [error, setError] = useState<string | null>(null);
   const [deleteVisible, setDeleteVisible] = useState(false);
+  const subtaskActions = useJiraSubtaskActions(credentials, setError);
+  const subtaskTypes = useQuery({
+    queryKey: ['jira', 'subtask-types', credentials.id, issue.projectKey],
+    queryFn: () => fetchJiraSubtaskTypes(credentials, issue.projectKey!),
+    enabled: !!issue.projectKey && !issue.isSubtask,
+    staleTime: 60 * 60_000,
+  });
+  const canAddSubtasks = !issue.isSubtask && (subtaskTypes.data?.length ?? 0) > 0;
+  const pendingSubtasks = [
+    ...(subtaskActions.toggle.isPending && subtaskActions.toggle.variables ? [subtaskActions.toggle.variables.key] : []),
+    ...(subtaskActions.moveUnder.isPending && subtaskActions.moveUnder.variables ? [subtaskActions.moveUnder.variables.key] : []),
+    ...(subtaskActions.promote.isPending && subtaskActions.promote.variables ? [subtaskActions.promote.variables.key] : []),
+  ];
+  const queueIndex = queue ? queue.findIndex((entry) => entry.toUpperCase() === issue.key.toUpperCase()) : -1;
+  const nextInQueue = queue && queueIndex >= 0 ? queue[queueIndex + 1] : undefined;
+  const previousInQueue = queue && queueIndex > 0 ? queue[queueIndex - 1] : undefined;
+
+  function openIssue(key: string) {
+    router.push({ pathname: '/deck/issue/[key]', params: { key, account: credentials.id } });
+  }
+  /** Step through the review queue; the screen swaps issue in place. */
+  function goTo(key: string) {
+    haptics.selection();
+    router.setParams({ key });
+  }
   const barBottom = useTabBarFabOffset();
 
   const transitions = useQuery({
@@ -281,7 +322,9 @@ function IssueEditor({
     onSuccess: () => {
       haptics.success();
       refresh();
-      router.back();
+      // Reviewing several: saving moves on to the next one.
+      if (nextInQueue) goTo(nextInQueue);
+      else router.back();
     },
     onError: fail,
   });
@@ -414,6 +457,22 @@ function IssueEditor({
         className="bg-sf-bg flex-1"
         contentInsetAdjustmentBehavior="automatic"
         contentContainerStyle={{ ...EDITOR_CONTENT, paddingBottom: barBottom + 96 }}>
+        {queue && queueIndex >= 0 ? (
+          <QueueBar
+            index={queueIndex}
+            total={queue.length}
+            dirty={dirty}
+            onPrevious={previousInQueue ? () => goTo(previousInQueue) : undefined}
+            onNext={nextInQueue ? () => goTo(nextInQueue) : undefined}
+          />
+        ) : null}
+        {issue.parent ? (
+          <ParentChip
+            parent={issue.parent}
+            headers={headers}
+            onPress={() => openIssue(issue.parent!.key)}
+          />
+        ) : null}
         <EditorTitle
           value={summary}
           onChangeText={setSummary}
@@ -464,6 +523,22 @@ function IssueEditor({
           </View>
         ) : null}
         <EditorChips values={labels} onChange={setLabels} editable={issue.editable.labels} />
+
+        {issue.isSubtask ? null : (
+          <SubtaskSection
+            subtasks={issue.subtasks}
+            headers={headers}
+            canAdd={canAddSubtasks}
+            adding={subtaskActions.add.isPending}
+            pendingKeys={pendingSubtasks}
+            onAdd={(summary) => subtaskActions.add.mutate({ parentKey: issue.key, summary })}
+            onToggle={(sub) =>
+              subtaskActions.toggle.mutate({ key: sub.key, done: sub.category !== 'done', parentKey: issue.key })
+            }
+            onOpen={(sub) => openIssue(sub.key)}
+            onMenu={setSubtaskMenu}
+          />
+        )}
 
         <EditorHeading title="Details" />
         <DetailsCard>
@@ -555,6 +630,26 @@ function IssueEditor({
             busy={save.isPending}
             disabled={!canSave}
             onPress={() => save.mutate()}
+          />
+        ) : null}
+        {issue.isSubtask ? (
+          <>
+            <EditorActionRow
+              icon="file-tree-outline"
+              label="Move to another parent"
+              onPress={() => setReparenting({ key: issue.key, fromParentKey: issue.parent?.key })}
+            />
+            <EditorActionRow
+              icon="arrow-up-bold-box-outline"
+              label="Make it a standalone issue"
+              onPress={() => setPromoteVisible(true)}
+            />
+          </>
+        ) : issue.subtasks.length === 0 ? (
+          <EditorActionRow
+            icon="file-tree-outline"
+            label="Make it a sub-task of…"
+            onPress={() => setReparenting({ key: issue.key })}
           />
         ) : null}
         <EditorActionRow
@@ -765,6 +860,86 @@ function IssueEditor({
         }
         onClose={() => setPicker(null)}
       />
+      <PickerSheet
+        visible={subtaskMenu != null}
+        title={subtaskMenu?.summary ?? 'Sub-task'}
+        subtitle={subtaskMenu ? `${subtaskMenu.key} · ${subtaskMenu.statusName}` : undefined}
+        items={
+          subtaskMenu
+            ? [
+                {
+                  key: 'open',
+                  label: 'Open',
+                  icon: 'arrow-top-right' as const,
+                  onPress: () => {
+                    setSubtaskMenu(null);
+                    openIssue(subtaskMenu.key);
+                  },
+                },
+                {
+                  key: 'toggle',
+                  label: subtaskMenu.category === 'done' ? 'Reopen' : 'Mark done',
+                  icon: subtaskMenu.category === 'done' ? ('restore' as const) : ('check-circle-outline' as const),
+                  onPress: () => {
+                    setSubtaskMenu(null);
+                    subtaskActions.toggle.mutate({
+                      key: subtaskMenu.key,
+                      done: subtaskMenu.category !== 'done',
+                      parentKey: issue.key,
+                    });
+                  },
+                },
+                {
+                  key: 'move',
+                  label: 'Move to another issue',
+                  subtitle: 'Becomes a sub-task of the issue you pick',
+                  icon: 'file-tree-outline' as const,
+                  onPress: () => {
+                    setSubtaskMenu(null);
+                    setReparenting({ key: subtaskMenu.key, fromParentKey: issue.key });
+                  },
+                },
+                {
+                  key: 'promote',
+                  label: 'Make it a standalone issue',
+                  subtitle: `Leaves ${issue.key} and becomes a Task`,
+                  icon: 'arrow-up-bold-box-outline' as const,
+                  onPress: () => {
+                    setSubtaskMenu(null);
+                    subtaskActions.promote.mutate({ key: subtaskMenu.key, fromParentKey: issue.key });
+                  },
+                },
+              ]
+            : []
+        }
+        onClose={() => setSubtaskMenu(null)}
+      />
+      <ParentPickerSheet
+        visible={reparenting != null}
+        credentials={credentials}
+        issueKey={reparenting?.key ?? issue.key}
+        projectKey={issue.projectKey}
+        currentParentKey={reparenting?.fromParentKey}
+        onPick={(parent) => {
+          const moving = reparenting;
+          setReparenting(null);
+          if (!moving || parent.key === moving.fromParentKey) return;
+          subtaskActions.moveUnder.mutate({ key: moving.key, parentKey: parent.key, fromParentKey: moving.fromParentKey });
+        }}
+        onClose={() => setReparenting(null)}
+      />
+      <NativeAlert
+        visible={promoteVisible}
+        title="Make it a standalone issue?"
+        message={`${issue.key} leaves ${issue.parent?.key ?? 'its parent'} and becomes a Task in the same project. Jira keeps its key, status and fields where it can.`}
+        confirmLabel="Make issue"
+        dismissLabel="Cancel"
+        onDismiss={() => setPromoteVisible(false)}
+        onConfirm={() => {
+          setPromoteVisible(false);
+          subtaskActions.promote.mutate({ key: issue.key, fromParentKey: issue.parent?.key });
+        }}
+      />
       <NativeAlert
         visible={deleteVisible}
         title="Delete issue?"
@@ -784,6 +959,100 @@ function IssueEditor({
         onDismiss={() => setError(null)}
       />
     </>
+  );
+}
+
+/** "Reviewing 2 of 5" with previous and next, above the issue. */
+function QueueBar({
+  index,
+  total,
+  dirty,
+  onPrevious,
+  onNext,
+}: {
+  index: number;
+  total: number;
+  /** Unsaved edits: Next is still allowed, but says they'll be dropped. */
+  dirty: boolean;
+  onPrevious?: () => void;
+  onNext?: () => void;
+}) {
+  const { colors } = useTheme();
+  const step = (icon: 'chevron-left' | 'chevron-right', label: string, onPress?: () => void) => (
+    <Pressable
+      onPress={onPress}
+      disabled={!onPress}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      hitSlop={6}
+      style={({ pressed }) => ({
+        width: 40,
+        height: 40,
+        borderRadius: pressed ? 12 : 20,
+        alignItems: 'center',
+        justifyContent: 'center',
+        backgroundColor: onPress ? colors.bg3 : 'transparent',
+        opacity: onPress ? 1 : 0.35,
+      })}>
+      <MaterialCommunityIcons name={icon} size={24} color={colors.text} />
+    </Pressable>
+  );
+  return (
+    <View
+      className="flex-row items-center"
+      style={{ gap: 12, marginBottom: 12, padding: 8, paddingLeft: 16, borderRadius: 24, backgroundColor: colors.bg2 }}>
+      <View style={{ flex: 1 }}>
+        <Text style={{ fontSize: 15, fontWeight: '600', color: colors.text }}>{`Reviewing ${index + 1} of ${total}`}</Text>
+        <Text style={{ fontSize: 13, color: colors.text2 }}>
+          {dirty ? 'Save keeps your edits and moves on' : onNext ? 'Save or skip to the next one' : 'Last one'}
+        </Text>
+      </View>
+      {step('chevron-left', 'Previous issue', onPrevious)}
+      {step('chevron-right', dirty ? 'Skip to the next issue without saving' : 'Next issue', onNext)}
+    </View>
+  );
+}
+
+/** The parent above a sub-task's summary; tap to go up to it. */
+function ParentChip({
+  parent,
+  headers,
+  onPress,
+}: {
+  parent: NonNullable<JiraIssueDetail['parent']>;
+  headers: Record<string, string>;
+  onPress: () => void;
+}) {
+  const { colors } = useTheme();
+  return (
+    <Pressable
+      onPress={() => {
+        haptics.tap();
+        onPress();
+      }}
+      accessibilityRole="button"
+      accessibilityLabel={`${parent.isSubtaskParent ? 'Sub-task of' : 'Parent'} ${parent.key}, ${parent.summary}`}
+      style={({ pressed }) => ({
+        flexDirection: 'row',
+        alignItems: 'center',
+        alignSelf: 'flex-start',
+        gap: 6,
+        maxWidth: '100%',
+        marginBottom: 8,
+        marginLeft: EDITOR_TEXT_INSET,
+        paddingHorizontal: 10,
+        height: 30,
+        borderRadius: 15,
+        backgroundColor: colors.bg2,
+        opacity: pressed ? 0.6 : 1,
+      })}>
+      <MaterialCommunityIcons name="arrow-up-left" size={14} color={colors.text2} />
+      {parent.typeIconUrl ? <Avatar url={parent.typeIconUrl} headers={headers} size={14} square /> : null}
+      <Text style={{ fontSize: 13, fontWeight: '600', color: colors.text2 }}>{parent.key}</Text>
+      <Text numberOfLines={1} style={{ flexShrink: 1, fontSize: 13, color: colors.text2 }}>
+        {parent.summary}
+      </Text>
+    </Pressable>
   );
 }
 

@@ -144,6 +144,9 @@ export interface BoardDetailState {
     setView: (view: JiraBoardView) => void;
     /** Move an issue into an open sprint, or to the backlog (null). */
     moveToSprint: (key: string, sprint: JiraSprint | null) => Promise<void>;
+    /** The board and its loaded issues as Jira sent them, for the board assistant. */
+    board: JiraBoard;
+    detail: JiraBoardDetail;
   };
 }
 
@@ -275,7 +278,7 @@ export function useBoardDetail(ref: string): BoardDetailState {
         : null,
       columns: jiraDetail.data ? jiraColumns(jiraDetail.data) : [],
       sprintName: jiraDetail.data?.sprint?.name,
-      jira: jiraDetail.data
+      jira: jiraDetail.data && jiraBoard
         ? {
             view: jiraDetail.data.view,
             sprint: jiraDetail.data.sprint,
@@ -285,6 +288,8 @@ export function useBoardDetail(ref: string): BoardDetailState {
             moveToSprint: async (key: string, sprint: JiraSprint | null) => {
               await jiraSprintMove.mutateAsync({ key, sprint });
             },
+            board: jiraBoard,
+            detail: jiraDetail.data,
           }
         : undefined,
       isLoading: jiraBoards.isLoading || jiraDetail.isLoading,
