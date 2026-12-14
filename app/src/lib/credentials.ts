@@ -4,7 +4,7 @@ import type { CalDavAccount } from './credentials-types';
 import type { AiProviderId } from '@/features/ai/ai-models';
 
 export type { CalDavAccount, NextcloudCredentials, ServerType } from './credentials-types';
-export type { GitHubCredentials, JiraAccount, JiraCredentials } from './credentials-types';
+export type { GitHubCredentials, JiraAccount, JiraCredentials, SlackCredentials } from './credentials-types';
 export { githubAccountKey, jiraAccountKey } from './account-keys';
 
 export async function getAccounts(): Promise<CalDavAccount[]> {
@@ -67,3 +67,14 @@ export async function saveJiraCredentials(_creds: import('./credentials-types').
 }
 
 export async function clearJiraCredentials(): Promise<void> {}
+
+// Slack's Web API blocks browser (CORS) requests with a token header, so Slack is mobile-only.
+export async function getSlackCredentials(): Promise<import('./credentials-types').SlackCredentials | null> {
+  return null;
+}
+
+export async function saveSlackCredentials(_creds: import('./credentials-types').SlackCredentials): Promise<void> {
+  throw new Error('Slack is available in the iOS and Android apps.');
+}
+
+export async function clearSlackCredentials(): Promise<void> {}

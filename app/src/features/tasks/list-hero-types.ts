@@ -1,7 +1,8 @@
 import type { TaskList } from '@/api/types';
 import type { GitHubRepositorySelection } from '@/features/github/types';
 
-export type ListHeroKind = 'all' | 'list' | 'repo';
+/** `slack` is the list Slack imports go into; it shows the Slack logo. */
+export type ListHeroKind = 'all' | 'list' | 'repo' | 'slack';
 
 export interface ListHeroMenu {
   lists: TaskList[];
@@ -11,6 +12,8 @@ export interface ListHeroMenu {
   onCreate: () => void;
   /** Only offered when a list (not All Tasks or a repo) is selected. */
   onEdit: (() => void) | null;
+  /** Opens the Slack import screen. Hidden when absent. */
+  onImportSlack?: () => void;
 }
 
 export interface ListHeroProps {

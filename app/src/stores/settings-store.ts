@@ -4,6 +4,7 @@ import { createJSONStorage, persist } from 'zustand/middleware';
 
 import { DEFAULT_AI_MODELS, type AiCustomProvider, type AiModelSelection, type AiProviderId } from '@/features/ai/ai-models';
 import type { JiraIssueScope } from '@/api/jira';
+import type { SlackListRef } from '@/api/slack';
 import { normalizeReminderOffsets } from '@/lib/reminder-offsets';
 import { assertSafeAiBaseUrl } from '@/lib/secure-url';
 import type {
@@ -135,6 +136,16 @@ interface SettingsState extends ExtraPreferences {
   jiraBoardViews: Record<string, string>;
   setJiraBoardView: (ref: string, viewKey: string) => void;
   setJiraIssueScope: (scope: JiraIssueScope) => void;
+  /** Slack Lists followed for import, added by pasting their links. */
+  slackLists: SlackListRef[];
+  /** The Patchwork task list Slack imports go into. It shows the Slack logo. */
+  slackTaskListId: string | null;
+  /** Keys of Slack items already imported (see `SlackImportItem.key`), newest last. */
+  slackImported: string[];
+  addSlackList: (list: SlackListRef) => void;
+  removeSlackList: (listId: string) => void;
+  setSlackTaskListId: (listId: string | null) => void;
+  markSlackImported: (keys: string[]) => void;
   /** Most recently opened boards, newest first. */
   recentBoards: string[];
   toggleFavoriteBoard: (ref: string) => void;
@@ -200,6 +211,19 @@ export const useSettingsStore = create<SettingsState>()(
       recentBoards: [],
       jiraIssueScope: 'assigned',
       jiraBoardViews: {},
+      slackLists: [],
+      slackTaskListId: null,
+      slackImported: [],
+      addSlackList: (list) =>
+        set((state) => ({ slackLists: [...state.slackLists.filter((entry) => entry.id !== list.id), list] })),
+      removeSlackList: (listId) =>
+        set((state) => ({ slackLists: state.slackLists.filter((entry) => entry.id !== listId) })),
+      setSlackTaskListId: (slackTaskListId) => set({ slackTaskListId }),
+      // Capped so the persisted settings stay small.
+      markSlackImported: (keys) =>
+        set((state) => ({
+          slackImported: [...state.slackImported.filter((key) => !keys.includes(key)), ...keys].slice(-2000),
+        })),
       setJiraBoardView: (ref, viewKey) =>
         set((state) => ({ jiraBoardViews: { ...state.jiraBoardViews, [ref]: viewKey } })),
       setJiraIssueScope: (jiraIssueScope) => set({ jiraIssueScope }),
@@ -288,6 +312,9 @@ export const useSettingsStore = create<SettingsState>()(
         recentBoards,
         jiraIssueScope,
         jiraBoardViews,
+        slackLists,
+        slackTaskListId,
+        slackImported,
         ...rest
       }) => ({
         ...pickExtras(rest),
@@ -315,6 +342,9 @@ export const useSettingsStore = create<SettingsState>()(
         recentBoards,
         jiraIssueScope,
         jiraBoardViews,
+        slackLists,
+        slackTaskListId,
+        slackImported,
       }),
       version: 4,
       migrate: (persistedState, version) => {

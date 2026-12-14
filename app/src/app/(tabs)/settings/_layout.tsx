@@ -52,6 +52,7 @@ export default function SettingsLayout() {
       <Stack.Screen name="ai-custom-provider" options={{ title: 'Custom provider' }} />
       <Stack.Screen name="github" options={{ title: IOS ? 'GitHub' : 'GitHub Issues' }} />
       <Stack.Screen name="jira" options={{ title: 'Jira', headerLargeTitle: false }} />
+      <Stack.Screen name="slack" options={{ title: 'Slack', headerLargeTitle: false }} />
       <Stack.Screen
         name="github-repositories"
         options={{ title: 'GitHub Repositories', headerLargeTitle: false }}

@@ -15,7 +15,7 @@ import { OfflineChip, SyncingChip } from './offline-chip';
  * with a tonal chevron and the count under it. The whole row gives under a
  * finger. Tapping opens My lists, the app's one list switcher.
  */
-export function ListHero({ title, subtitle, onPress, onOfflinePress, syncing }: ListHeroProps) {
+export function ListHero({ title, subtitle, kind, onPress, onOfflinePress, syncing }: ListHeroProps) {
   const { colors } = useTheme();
   const press = useElasticPress({ maxStretch: 0.02, maxTranslate: 1.5, pressedScale: 0.97, releaseOnDrag: true });
 
@@ -32,6 +32,7 @@ export function ListHero({ title, subtitle, onPress, onOfflinePress, syncing }: 
         style={{ paddingVertical: 4, paddingRight: 4 }}>
           <View style={{ flexShrink: 1 }}>
             <View className="flex-row items-center" style={{ gap: 8 }}>
+              {kind === 'slack' ? <MaterialCommunityIcons name="slack" size={28} color={colors.accent} /> : null}
               <Text
                 numberOfLines={1}
                 style={{

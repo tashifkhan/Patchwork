@@ -1,5 +1,6 @@
 import { requireOptionalNativeModule } from 'expo';
 import type { EventSubscription } from 'expo-modules-core';
+import { BackHandler, Platform } from 'react-native';
 
 export type BackEdge = 'left' | 'right';
 
@@ -11,25 +12,28 @@ export interface BackGestureEvent {
 
 type NativeModule = {
   setIntercept(enabled: boolean): void;
-  pressHandled(): void;
+  systemBack(): void;
   addListener(event: 'onBackStart' | 'onBackProgress', listener: (e: BackGestureEvent) => void): EventSubscription;
   addListener(event: 'onBackCancel' | 'onBackCommit', listener: () => void): EventSubscription;
 };
 
 // Optional so a dev client built before this module existed keeps running
 // with React Native's stock back handling.
-const native = requireOptionalNativeModule<NativeModule>('PatchworkBack');
+const native = Platform.OS === 'android' ? requireOptionalNativeModule<NativeModule>('PatchworkBack') : null;
 
 export const predictiveBackAvailable = native != null;
+
+// BackHandler calls exitApp when no listener takes a press, and apps call it
+// directly. Stock exitApp runs the default back through the activity's
+// dispatcher, where our callback would catch it and send it back to JS.
+// systemBack runs the same default with the callback off.
+if (native) {
+  (BackHandler as { exitApp: () => void }).exitApp = () => native.systemBack();
+}
 
 /** Tell Android whether the app consumes back right now. False hands it to the system. */
 export function setBackIntercept(enabled: boolean) {
   native?.setIntercept(enabled);
-}
-
-/** Confirm a back press reached JS, so the native callback turns back on. */
-export function backPressHandled() {
-  native?.pressHandled();
 }
 
 export function addBackGestureListener(listeners: {

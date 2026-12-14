@@ -1,12 +1,11 @@
 import { useCanGoBack } from 'expo-router';
 import { useEffect, useSyncExternalStore, type ReactNode } from 'react';
-import { BackHandler, DeviceEventEmitter, Platform, StyleSheet, useWindowDimensions } from 'react-native';
+import { BackHandler, Platform, StyleSheet, useWindowDimensions } from 'react-native';
 import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 
 import { useTheme } from '@/components/theme/context';
 import {
   addBackGestureListener,
-  backPressHandled,
   predictiveBackAvailable,
   setBackIntercept,
 } from '../../modules/patchwork-back/src';
@@ -54,7 +53,7 @@ const MAX_RADIUS = 28;
 const SETTLE = { duration: 220, easing: Easing.out(Easing.cubic) };
 
 export function PredictiveBackRoot({ children }: { children: ReactNode }) {
-  if (Platform.OS !== 'android' || Platform.Version < 33 || !predictiveBackAvailable) return <>{children}</>;
+  if (Platform.OS !== 'android' || !predictiveBackAvailable) return <>{children}</>;
   return <AndroidPredictiveBack>{children}</AndroidPredictiveBack>;
 }
 
@@ -76,42 +75,28 @@ function AndroidPredictiveBack({ children }: { children: ReactNode }) {
     setBackIntercept(intercept);
   }, [intercept]);
 
-  // Re-arm the native callback once each press has gone through BackHandler.
-  // The delay lets a "nobody handled it" exitApp call reach native first.
-  useEffect(() => {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const subscription = DeviceEventEmitter.addListener('hardwareBackPress', () => {
-      clearTimeout(timer);
-      timer = setTimeout(backPressHandled, 50);
-    });
-    return () => {
-      subscription.remove();
-      clearTimeout(timer);
-    };
-  }, []);
-
   useEffect(() => addBackGestureListener({
     onStart: (event) => {
-      direction.set(event.edge === 'left' ? 1 : -1);
-      progress.set(previewNavigation ? event.progress : 0);
+      direction.value = event.edge === 'left' ? 1 : -1;
+      progress.value = previewNavigation ? event.progress : 0;
     },
     onProgress: (event) => {
-      if (previewNavigation) progress.set(event.progress);
+      if (previewNavigation) progress.value = event.progress;
     },
     onCancel: () => {
-      progress.set(withTiming(0, SETTLE));
+      progress.value = withTiming(0, SETTLE);
     },
     onCommit: () => {
-      progress.set(withTiming(0, SETTLE));
+      progress.value = withTiming(0, SETTLE);
     },
   }), [direction, previewNavigation, progress]);
 
   const style = useAnimatedStyle(() => {
-    const p = progress.get();
+    const p = progress.value;
     return {
       borderRadius: MAX_RADIUS * Math.min(p * 4, 1),
       transform: [
-        { translateX: direction.get() * shift * p },
+        { translateX: direction.value * shift * p },
         { scale: 1 - MAX_SCALE_LOSS * p },
       ],
     };
