@@ -66,3 +66,20 @@ export interface JiraCredentials {
   account: JiraAccount;
   validatedAt: string;
 }
+
+/**
+ * A Slack user token (xoxp-) from the person's own Slack app, plus the
+ * workspace it belongs to. One workspace at a time. Stored only in secure
+ * storage on this device.
+ */
+export interface SlackCredentials {
+  schemaVersion: 1;
+  token: string;
+  teamId: string;
+  teamName: string;
+  /** Workspace root, e.g. https://acme.slack.com/ */
+  teamUrl: string;
+  userId: string;
+  userName: string;
+  validatedAt: string;
+}

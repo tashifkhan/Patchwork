@@ -94,7 +94,7 @@ The app focuses heavily on user personalization, particularly via the settings i
 * [x] Native GitHub App device flow with on-device SecureStore credentials.
 * [x] Validated anonymous public repositories and virtualized authenticated repository selection.
 * [x] Paginated GitHub issues, independent issue details, partial-sync warnings, and close/reopen actions.
-* [ ] Slack and Jira UI integration panels inside settings.
+* [x] Slack and Jira UI integration panels inside settings.
 * [ ] Synced list tabs.
 * [ ] Two-way update actions for all connected providers.
 

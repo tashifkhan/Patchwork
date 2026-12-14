@@ -20,6 +20,8 @@ import { useOutboxStore } from '@/features/sync/outbox';
 import { loadRecycleBin, useRecycleBinStore } from '@/lib/recycle-bin';
 import { useGitHubSessionStore } from '@/stores/github-session-store';
 import { useJiraSessionStore } from '@/stores/jira-session-store';
+import { SlackTile } from '@/features/slack/slack-icon';
+import { useSlackCredentials } from '@/features/slack/slack-import';
 import { useSettingsStore } from '@/stores/settings-store';
 import { Text, View } from '@/tw';
 
@@ -62,6 +64,8 @@ export function SettingsHub({ embedded = false }: { embedded?: boolean }) {
   const githubReposCount = useSettingsStore((s) => s.githubRepositories.length);
   const jiraConnection = useJiraSessionStore((state) => state.state);
   const outboxCount = useOutboxStore((state) => state.entries.length);
+  const slack = useSlackCredentials().data ?? null;
+  const slackListCount = useSettingsStore((s) => s.slackLists.length);
   const binCount = useRecycleBinStore((state) => state.entries.length);
   useEffect(() => {
     void loadRecycleBin();
@@ -93,7 +97,7 @@ export function SettingsHub({ embedded = false }: { embedded?: boolean }) {
     try {
       await queryClient.invalidateQueries({
         predicate: (query) =>
-          ['tasks', 'task-lists', 'deck', 'github', 'jira'].includes(String(query.queryKey[0])),
+          ['tasks', 'task-lists', 'deck', 'github', 'jira', 'slack'].includes(String(query.queryKey[0])),
       });
       setRefreshMessage('Refresh completed.');
     } catch (error) {
@@ -231,6 +235,14 @@ export function SettingsHub({ embedded = false }: { embedded?: boolean }) {
             value={jiraValue}
             showChevron
             onPress={() => go('/settings/jira')}
+          />
+          <RowSeparator />
+          <SettingsRow
+            leading={<SlackTile />}
+            title="Slack"
+            value={slack ? `${slackListCount} ${slackListCount === 1 ? 'List' : 'Lists'}` : 'Off'}
+            showChevron
+            onPress={() => go('/settings/slack')}
           />
           <RowSeparator />
           <SettingsRow
@@ -426,6 +438,18 @@ export function SettingsHub({ embedded = false }: { embedded?: boolean }) {
           showChevron
           onPress={() => go('/settings/jira')}
         />
+        <RowSeparator />
+        <SettingsRow
+          icon="slack"
+          title="Slack"
+          subtitle={
+            slack
+              ? `${slack.teamName} · ${slackListCount} list${slackListCount === 1 ? '' : 's'}`
+              : 'Import Slack Lists as tasks'
+          }
+          showChevron
+          onPress={() => go('/settings/slack')}
+        />
       </SettingsGroup>
 
       <SettingsGroup>
@@ -444,7 +468,7 @@ export function SettingsHub({ embedded = false }: { embedded?: boolean }) {
             setRefreshMessage(null);
             try {
               await queryClient.invalidateQueries({ predicate: (query) =>
-                ['tasks', 'task-lists', 'deck', 'github', 'jira'].includes(String(query.queryKey[0]))
+                ['tasks', 'task-lists', 'deck', 'github', 'jira', 'slack'].includes(String(query.queryKey[0]))
               });
               setRefreshMessage('Refresh completed.');
             } catch (error) {

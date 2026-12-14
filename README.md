@@ -62,7 +62,7 @@ same app, ios clothes. the tasks here are demo data, my real list is too embarra
 - **nextcloud deck** boards. drag cards around, reorder columns, create and edit everything from the app
 - **jira** boards with sprints, a backlog, drag and drop that updates the rank, and a full issue editor. multiple logins, because one jira account was never going to be enough suffering
 - **github issues** across repos. sign in with device flow or a token, create, close and reopen issues. multiple accounts here too
-- **slack** reminders and lists. not yet. it's on the list, which is ironic
+- **slack** lists. paste a list's link under Settings → Slack, then pick what to import from My lists. the items become real tasks in a list called Slack, with the slack logo on it. slack has no api that lists your lists, hence the pasting. reminders come along too, as long as slack still serves them, and it has been retiring that api since 2023
 
 ## features
 
@@ -129,7 +129,7 @@ screenshots/  the pictures above
 
 ## roadmap
 
-- [ ] slack integration
+- [x] slack list import
 - [ ] linear integration
 - [ ] ai that tells me why i have 40 overdue tasks (i already know why)
 - [ ] actually finish the tasks in this app

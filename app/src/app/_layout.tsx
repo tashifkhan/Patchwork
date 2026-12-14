@@ -142,6 +142,11 @@ export default function RootLayout() {
                   name="ai-review"
                   options={{ headerShown: true, headerLargeTitle: false, title: 'Review tasks' }}
                 />
+                {/* Slack import: pick Slack List items to turn into tasks. */}
+                <Stack.Screen
+                  name="slack-import"
+                  options={{ headerShown: true, headerLargeTitle: false, title: 'Import from Slack' }}
+                />
                 <Stack.Screen
                   name="new-card"
                   options={sheetScreenOptions([0.72, 1.0], 'New Card')}

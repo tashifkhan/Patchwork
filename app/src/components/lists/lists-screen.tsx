@@ -21,6 +21,7 @@ import { useListEntries } from '@/hooks/use-list-entries';
 import { haptics } from '@/lib/haptics';
 import { containerTone, listTone, type Tone } from '@/lib/smart-lists';
 import { withAlpha } from '@/lib/theme';
+import { useSettingsStore } from '@/stores/settings-store';
 import { useUiStore } from '@/stores/ui-store';
 import { Text, View } from '@/tw';
 
@@ -64,6 +65,7 @@ export function ListsScreen() {
   const requestCreateList = useUiStore((s) => s.requestCreateList);
   const selectedListId = useUiStore((s) => s.selectedListId);
   const setSelectedListId = useUiStore((s) => s.setSelectedListId);
+  const slackListId = useSettingsStore((s) => s.slackTaskListId);
 
   const entries: Entry[] = [
     {
@@ -77,6 +79,8 @@ export function ListsScreen() {
     ...summaries.map((summary, index) => ({
       id: summary.list.id,
       title: summary.list.name,
+      // The list Slack imports go into wears the Slack logo.
+      icon: summary.list.id === slackListId ? ('slack' as const) : undefined,
       open: summary.open,
       done: summary.done,
       tone: listTone(colors, dark, index),
@@ -188,6 +192,9 @@ export function ListsScreen() {
             style={[{ flex: 1, fontSize: 20, fontWeight: '600', color: colors.text }, smallTitle]}>
             My lists
           </Animated.Text>
+          {process.env.EXPO_OS !== 'web' ? (
+            <BarButton icon="slack" label="Import from Slack" onPress={() => router.replace('/slack-import')} />
+          ) : null}
           <BarButton
             icon="plus"
             label="New list"

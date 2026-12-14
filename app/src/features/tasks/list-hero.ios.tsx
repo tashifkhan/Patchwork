@@ -1,3 +1,4 @@
+import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { Button, Divider, HStack, Host, Image, Menu, Section, Text as SwiftText } from '@expo/ui/swift-ui';
 import { font, foregroundStyle, lineLimit } from '@expo/ui/swift-ui/modifiers';
 import type { SFSymbol } from 'expo-symbols';
@@ -9,7 +10,7 @@ import { Text, View } from '@/tw';
 import type { ListHeroKind, ListHeroProps } from './list-hero-types';
 import { OfflineChip, SyncingChip } from './offline-chip';
 
-const GLYPH: Record<ListHeroKind, SFSymbol> = {
+const GLYPH: Record<Exclude<ListHeroKind, 'slack'>, SFSymbol> = {
   all: 'tray.full.fill',
   list: 'list.bullet.circle.fill',
   repo: 'chevron.left.forwardslash.chevron.right',
@@ -34,7 +35,11 @@ export function ListHero({ title, subtitle, kind = 'all', onPress, menu, onOffli
 
   const label = (
     <HStack spacing={10} alignment="center">
-      <Image systemName={GLYPH[kind]} size={26} color={kind === 'repo' ? colors.text : colors.accent} />
+      {kind === 'slack' ? (
+        <MaterialCommunityIcons name="slack" size={26} color={colors.accent} />
+      ) : (
+        <Image systemName={GLYPH[kind]} size={26} color={kind === 'repo' ? colors.text : colors.accent} />
+      )}
       <SwiftText modifiers={[font({ size: 34, weight: 'bold' }), foregroundStyle(colors.text), lineLimit(1)]}>
         {title}
       </SwiftText>
@@ -82,6 +87,9 @@ export function ListHero({ title, subtitle, kind = 'all', onPress, menu, onOffli
             <Divider />
             <Button label="All Lists…" systemImage="list.bullet.rectangle" onPress={onPress} />
             <Button label="New List" systemImage="plus" onPress={menu.onCreate} />
+            {menu.onImportSlack ? (
+              <Button label="Import from Slack" systemImage="square.and.arrow.down" onPress={menu.onImportSlack} />
+            ) : null}
             {menu.onEdit ? <Button label="Edit List" systemImage="pencil" onPress={menu.onEdit} /> : null}
           </Menu>
         ) : (

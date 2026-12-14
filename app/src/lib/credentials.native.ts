@@ -2,7 +2,7 @@ import * as SecureStore from 'expo-secure-store';
 
 import { githubAccountKey, jiraAccountKey } from './account-keys';
 import { aiCredentialId, type AiProviderId } from '@/features/ai/ai-models';
-import type { CalDavAccount, GitHubCredentials, JiraCredentials } from './credentials-types';
+import type { CalDavAccount, GitHubCredentials, JiraCredentials, SlackCredentials } from './credentials-types';
 import { assertSafeAccountUrl, normalizeServiceUrl } from './secure-url';
 
 export type {
@@ -10,6 +10,7 @@ export type {
   GitHubCredentials,
   JiraAccount,
   JiraCredentials,
+  SlackCredentials,
   NextcloudCredentials,
   ServerType,
 } from './credentials-types';
@@ -25,6 +26,7 @@ const KEYS = {
   githubAccount: 'patchwork.github.account.v1',
   jiraIndex: 'patchwork.jira.accounts.v1',
   jiraAccount: 'patchwork.jira.account.v1',
+  slack: 'patchwork.slack.credentials.v1',
   // Legacy single-account keys (migrated on first read).
   legacyBaseUrl: 'patchwork.nextcloud.base-url',
   legacyUsername: 'patchwork.nextcloud.username',
@@ -407,6 +409,43 @@ function isJiraCredentials(value: unknown): value is JiraCredentials {
     c.apiToken.length > 0 &&
     !!c.account &&
     typeof c.account.accountId === 'string' &&
+    typeof c.validatedAt === 'string'
+  );
+}
+
+// ── Slack ──────────────────────────────────────────────────────────────
+
+export async function getSlackCredentials(): Promise<SlackCredentials | null> {
+  const raw = await SecureStore.getItemAsync(KEYS.slack, OPTIONS);
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw);
+    return isSlackCredentials(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function saveSlackCredentials(creds: SlackCredentials): Promise<void> {
+  if (!isSlackCredentials(creds)) throw new Error('Invalid Slack credentials.');
+  await SecureStore.setItemAsync(KEYS.slack, JSON.stringify(creds), OPTIONS);
+}
+
+export async function clearSlackCredentials(): Promise<void> {
+  await SecureStore.deleteItemAsync(KEYS.slack, OPTIONS);
+}
+
+function isSlackCredentials(value: unknown): value is SlackCredentials {
+  if (!value || typeof value !== 'object') return false;
+  const c = value as Partial<SlackCredentials>;
+  return (
+    c.schemaVersion === 1 &&
+    typeof c.token === 'string' &&
+    c.token.length > 0 &&
+    typeof c.teamId === 'string' &&
+    typeof c.teamName === 'string' &&
+    typeof c.teamUrl === 'string' &&
+    typeof c.userId === 'string' &&
     typeof c.validatedAt === 'string'
   );
 }

@@ -241,6 +241,7 @@ export default function TasksScreen() {
   const toggleGitHubIssue = useToggleGitHubIssue();
   const githubConnection = useGitHubSessionStore((state) => state.state);
   const githubRepositories = useSettingsStore((s) => s.githubRepositories);
+  const slackTaskListId = useSettingsStore((s) => s.slackTaskListId);
   const githubEnabled = githubRepositories.length > 0;
   /** A followed GitHub repository acts as a list: its id is `gh:<owner/repo>`. */
   const repoFilter = selectedListId?.startsWith('gh:') ? selectedListId.slice(3) : null;
@@ -769,7 +770,7 @@ export default function TasksScreen() {
               <ListHero
                 title={heroTitle}
                 subtitle={heroSubtitle}
-                kind={repoFilter ? 'repo' : selectedList ? 'list' : 'all'}
+                kind={repoFilter ? 'repo' : selectedList ? (selectedList.id === slackTaskListId ? 'slack' : 'list') : 'all'}
                 onOfflinePress={offline ? () => setOfflineDismissed(false) : undefined}
                 syncing={fromCache && isFetching}
                 // One list switcher everywhere: My lists, the same screen the tiles open.
@@ -783,6 +784,7 @@ export default function TasksScreen() {
                   selectedListId,
                   onSelect: setSelectedListId,
                   onCreate: () => setCreateListOpen(true),
+                  onImportSlack: process.env.EXPO_OS !== 'web' ? () => router.push('/slack-import') : undefined,
                   onEdit: selectedList
                     ? () =>
                         router.push({
