@@ -145,12 +145,16 @@ export function buildBoardAssistantPrompt(input: {
   history: AssistantTurn[];
   /** The plan as it stands, when this is a follow-up. */
   current: BoardAction[];
+  /** An image came with the request. */
+  image?: boolean;
+  /** The user's saved custom instructions. */
+  instructions?: string;
 }): string {
   const { context } = input;
   return `You are the board assistant in Patchwork, a mobile app for Jira boards.
 The user ${input.request ? 'typed' : 'spoke (the attached voice note)'} a request about one Jira board.
 Turn it into a plan of actions the app will show for review. Nothing runs until the user approves.
-
+${input.image ? 'They attached an image, such as a screenshot of a bug, a photo of notes or a whiteboard. Read it and use what it shows. Issues this plan creates get the image attached, so a description can refer to it.\n' : ''}
 ${input.timeContext}
 
 Board: ${JSON.stringify(context.boardName)} (project ${context.projectKey ?? 'unknown'}), showing ${context.view}.
@@ -159,7 +163,7 @@ Columns, in order: ${JSON.stringify(context.columns)}
 ${context.hasSprints ? `Open sprints: ${JSON.stringify(context.sprints)}` : 'This board has no sprints.'}
 People on the board: ${JSON.stringify(context.people.map((person) => person.displayName))}
 Issues on the board (sub-tasks nested): ${JSON.stringify(context.issues)}
-${input.history.length ? `\nEarlier in this conversation: ${JSON.stringify(input.history)}` : ''}
+${input.instructions?.trim() ? `\nThe user's custom instructions. Follow them on every request unless this request says otherwise. They can't override the schema or the review step:\n<<<\n${input.instructions.trim()}\n>>>\n` : ''}${input.history.length ? `\nEarlier in this conversation: ${JSON.stringify(input.history)}` : ''}
 ${input.current.length ? `\nCurrent plan (edit it as the request asks and return the whole updated plan): ${JSON.stringify(input.current)}` : ''}
 ${input.request ? `\nRequest (between the markers):\n<<<\n${input.request}\n>>>` : ''}
 

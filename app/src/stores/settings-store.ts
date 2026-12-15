@@ -136,6 +136,9 @@ interface SettingsState extends ExtraPreferences {
   jiraBoardViews: Record<string, string>;
   setJiraBoardView: (ref: string, viewKey: string) => void;
   setJiraIssueScope: (scope: JiraIssueScope) => void;
+  /** Standing instructions sent with every board assistant request. */
+  assistantInstructions: string;
+  setAssistantInstructions: (value: string) => void;
   /** Slack Lists followed for import, added by pasting their links. */
   slackLists: SlackListRef[];
   /** The Patchwork task list Slack imports go into. It shows the Slack logo. */
@@ -211,6 +214,8 @@ export const useSettingsStore = create<SettingsState>()(
       recentBoards: [],
       jiraIssueScope: 'assigned',
       jiraBoardViews: {},
+      assistantInstructions: '',
+      setAssistantInstructions: (assistantInstructions) => set({ assistantInstructions }),
       slackLists: [],
       slackTaskListId: null,
       slackImported: [],
@@ -312,6 +317,7 @@ export const useSettingsStore = create<SettingsState>()(
         recentBoards,
         jiraIssueScope,
         jiraBoardViews,
+        assistantInstructions,
         slackLists,
         slackTaskListId,
         slackImported,
@@ -342,6 +348,7 @@ export const useSettingsStore = create<SettingsState>()(
         recentBoards,
         jiraIssueScope,
         jiraBoardViews,
+        assistantInstructions,
         slackLists,
         slackTaskListId,
         slackImported,
