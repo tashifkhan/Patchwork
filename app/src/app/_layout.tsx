@@ -148,6 +148,10 @@ export default function RootLayout() {
                   options={{ headerShown: true, headerLargeTitle: false, title: 'Import from Slack' }}
                 />
                 <Stack.Screen
+                  name="assistant-instructions"
+                  options={sheetScreenOptions([0.85, 1.0], 'Custom instructions')}
+                />
+                <Stack.Screen
                   name="new-card"
                   options={sheetScreenOptions([0.72, 1.0], 'New Card')}
                 />
