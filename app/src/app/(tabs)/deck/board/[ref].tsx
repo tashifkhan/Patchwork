@@ -20,6 +20,7 @@ import { useStackBack } from '@/hooks/use-stack-back';
 import { BoardToolbar } from '@/components/boards/board-toolbar';
 import { useTheme } from '@/components/theme/context';
 import { EmptyState } from '@/components/ui/empty-state';
+import { MenuView } from '@/components/ui/menu';
 import { LoadingState } from '@/components/ui/loading';
 import { NativeAlert } from '@/components/ui/native-alert';
 import {
@@ -327,6 +328,14 @@ export default function BoardScreen() {
       : [sliceLabel ?? detail.summary?.subtitle, scopeLabel].filter(Boolean).join(' · ');
   // Scrum boards with sprints get the switcher; kanban boards have none.
   const showSprints = source === 'jira' && (detail.jira?.sprints.length ?? 0) > 0;
+  // Android shows the sprint as a selected chip right under the bar, so the
+  // subtitle says how much is on the board instead of repeating it.
+  const barSubtitle =
+    showSprints && filterCount === 0
+      ? [`${totalCards} ${source === 'jira' ? 'issue' : 'card'}${totalCards === 1 ? '' : 's'}`, scopeLabel]
+          .filter(Boolean)
+          .join(' · ')
+      : subtitle;
 
   function openInJira() {
     if (!credentials) return;
@@ -418,15 +427,35 @@ export default function BoardScreen() {
     </>
   );
 
+  // Android top bar (M3 Expressive small app bar): back, the board name as the
+  // switcher, one highlighted action (the assistant) and an overflow menu.
+  // Creating lives in the menu and in each column's Create row, so the title keeps the room.
+  const overflow = [
+    ...(detail.canCreate
+      ? [
+          {
+            id: 'new',
+            title: source === 'jira' ? 'New issue' : 'New card',
+            image: require('../../../../../assets/symbols/add.xml'),
+          },
+        ]
+      : []),
+    ...(source === 'jira' && detail.jira
+      ? [{ id: 'talk', title: 'Talk to board', image: require('../../../../../assets/symbols/mic.xml') }]
+      : []),
+    ...(source === 'deck' ? [{ id: 'add-column', title: 'Add column', image: require('../../../../../assets/symbols/add.xml') }] : []),
+    ...(source === 'deck' && detail.columns.length > 1
+      ? [{ id: 'reorder', title: 'Reorder columns', image: require('../../../../../assets/symbols/swap_horiz.xml') }]
+      : []),
+    ...(source === 'jira' && credentials && detail.summary
+      ? [{ id: 'jira', title: 'Open in Jira', image: require('../../../../../assets/symbols/open_in_new.xml') }]
+      : []),
+  ];
   const topBar = (
     <View
       className="flex-row items-center"
-      style={{ paddingTop: insets.top + 8, paddingHorizontal: 8, paddingBottom: 8, gap: 4 }}>
-      <IconButton
-        icon={Platform.OS === 'ios' ? 'chevron-left' : 'arrow-left'}
-        label="Back to boards"
-        onPress={goBack}
-      />
+      style={{ paddingTop: insets.top + 8, paddingLeft: 4, paddingRight: 8, paddingBottom: 6, gap: 2 }}>
+      <IconButton icon="arrow-left" label="Back to boards" onPress={goBack} />
       <Pressable
         onPress={() => {
           haptics.tap();
@@ -434,36 +463,44 @@ export default function BoardScreen() {
         }}
         accessibilityRole="button"
         accessibilityLabel={`${title}. Switch board`}
-        style={({ pressed }) => ({ flex: 1, opacity: pressed ? 0.6 : 1, paddingHorizontal: 4 })}>
-        <View className="flex-row items-center" style={{ gap: 4 }}>
+        android_ripple={{ color: colors.separator }}
+        style={{ flex: 1, paddingHorizontal: 8, paddingVertical: 4, borderRadius: 16, overflow: 'hidden' }}>
+        <View className="flex-row items-center" style={{ gap: 2 }}>
           <Text
             numberOfLines={1}
-            style={{ flexShrink: 1, fontSize: 24, fontWeight: '600', letterSpacing: -0.3, color: colors.text }}>
+            style={{ flexShrink: 1, fontSize: 22, lineHeight: 28, fontWeight: '600', color: colors.text }}>
             {title}
           </Text>
-          <MaterialCommunityIcons name="menu-down" size={28} color={colors.text2} />
+          <MaterialCommunityIcons name="menu-down" size={24} color={colors.text2} />
         </View>
-        {subtitle ? (
-          <Text numberOfLines={1} style={{ fontSize: 13, color: colors.text2 }}>
-            {subtitle}
+        {barSubtitle ? (
+          <Text numberOfLines={1} style={{ fontSize: 13, lineHeight: 18, color: colors.text2 }}>
+            {barSubtitle}
           </Text>
         ) : null}
       </Pressable>
       {source === 'jira' && detail.jira ? (
-        <IconButton icon="creation" label="Ask AI about this board" onPress={() => openAssistant()} />
+        <IconButton icon="creation" label="Ask AI about this board" tonal onPress={() => openAssistant()} />
       ) : null}
-      {detail.canCreate ? (
-        <IconButton
-          icon="plus"
-          label={source === 'jira' ? 'New issue' : 'New card'}
-          onPress={() => openNewItem()}
-        />
-      ) : null}
-      {source === 'deck' ? (
-        <IconButton icon="table-column-plus-after" label="Add column" onPress={addColumn} />
-      ) : null}
-      {source === 'jira' && credentials && detail.summary ? (
-        <IconButton icon="open-in-new" label="Open board in Jira" onPress={openInJira} />
+      {overflow.length ? (
+        <MenuView
+          actions={overflow}
+          onPressAction={({ nativeEvent }) => {
+            const id = nativeEvent.event;
+            if (id === 'new') openNewItem();
+            else if (id === 'talk') openAssistant(true);
+            else if (id === 'add-column') addColumn();
+            else if (id === 'reorder') reorderColumns();
+            else if (id === 'jira') openInJira();
+          }}>
+          <View
+            accessible
+            accessibilityRole="button"
+            accessibilityLabel="More board actions"
+            style={{ width: 48, height: 48, alignItems: 'center', justifyContent: 'center' }}>
+            <MaterialCommunityIcons name="dots-vertical" size={24} color={colors.text} />
+          </View>
+        </MenuView>
       ) : null}
     </View>
   );
@@ -692,10 +729,13 @@ function IconButton({
   icon,
   label,
   badge = 0,
+  tonal = false,
   onPress,
 }: {
   icon: React.ComponentProps<typeof MaterialCommunityIcons>['name'];
   label: string;
+  /** Android: a filled tonal container, for the bar's one highlighted action. */
+  tonal?: boolean;
   /** Small count in the corner, e.g. active filters. */
   badge?: number;
   onPress: () => void;
@@ -729,9 +769,13 @@ function IconButton({
         borderRadius: pressed ? 14 : 24,
         alignItems: 'center',
         justifyContent: 'center',
-        backgroundColor: pressed ? colors.bg2 : 'transparent',
+        backgroundColor: tonal ? colors.selectionBg : pressed ? colors.bg2 : 'transparent',
       })}>
-      <MaterialCommunityIcons name={icon} size={26} color={badge > 0 ? colors.accent : colors.text} />
+      <MaterialCommunityIcons
+        name={icon}
+        size={tonal ? 22 : 24}
+        color={tonal ? colors.onSelectionBg : badge > 0 ? colors.accent : colors.text}
+      />
       {badge > 0 ? (
         <View
           pointerEvents="none"

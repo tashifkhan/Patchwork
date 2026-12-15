@@ -28,6 +28,7 @@ import {
 } from '@/components/boards/item-editor';
 import { KeyboardScrollView } from '@/components/ui/keyboard';
 import { PickerSheet } from '@/components/boards/picker-sheet';
+import { ConnectedChoice, DueDateChip, PropertyChip, PropertyChipRow } from '@/components/boards/property-chips';
 import { HeaderTextButton } from '@/components/settings/settings-list';
 import { DateField } from '@/components/ui/date-field';
 import { EmptyState } from '@/components/ui/empty-state';
@@ -264,110 +265,211 @@ export default function NewIssueScreen() {
         style={{ backgroundColor: 'transparent' }}
         contentInsetAdjustmentBehavior="automatic"
         contentContainerStyle={{ ...EDITOR_CONTENT, paddingBottom: 32 }}>
-        <EditorTitle
-          value={summary}
-          onChangeText={setSummary}
-          placeholder="What needs to be done?"
-          autoFocus
-          iconUrl={type?.iconUrl}
-          iconHeaders={headers}
-          meta={[board.projectKey, type?.name].filter(Boolean).join(' · ')}
-        />
-        <EditorNotes value={description} onChangeText={setDescription} placeholder="Description" />
-        <EditorChips values={labels} onChange={setLabels} />
+        {IOS ? null : (
+          <>
+            <EditorTitle
+              value={summary}
+              onChangeText={setSummary}
+              placeholder="What needs to be done?"
+              autoFocus
+              iconUrl={type?.iconUrl}
+              iconHeaders={headers}
+              meta={`${boardLabel(board).name} · ${board.projectKey}`}
+            />
+            {(types.data?.length ?? 0) > 1 ? (
+              <ConnectedChoice
+                accessibilityLabel="Issue type"
+                value={type?.id}
+                onChange={setTypeId}
+                options={(types.data ?? []).map((candidate) => ({
+                  value: candidate.id,
+                  label: candidate.name,
+                  leading: candidate.iconUrl ? <Icon url={candidate.iconUrl} headers={headers} /> : undefined,
+                }))}
+              />
+            ) : null}
+            <EditorNotes value={description} onChangeText={setDescription} placeholder="Add a description" />
+            <EditorChips values={labels} onChange={setLabels} />
 
-        <EditorHeading title="Details" />
-        <DetailsCard>
-          <DetailRow
-            icon="view-dashboard-outline"
-            label="Board"
-            value={boardLabel(board).name}
-            onPress={creatable.length > 1 ? () => setPicker('board') : undefined}
-          />
-          <DetailRow
-            icon="view-column-outline"
-            label="Column"
-            value={detail.isLoading ? 'Loading…' : (column?.name ?? 'First column')}
-            onPress={columns.length > 1 ? () => setPicker('column') : undefined}
-          />
-          {sprints.length > 0 ? (
-            <DetailRow
-              icon="run-fast"
-              label="Sprint"
-              value={sprint?.name ?? 'Backlog'}
-              onPress={() => setPicker('sprint')}
-            />
-          ) : null}
-          <DetailRow
-            icon="shape-outline"
-            label="Type"
-            value={types.isLoading ? 'Loading…' : (type?.name ?? 'Task')}
-            leading={type?.iconUrl ? <Icon url={type.iconUrl} headers={headers} /> : null}
-            onPress={(types.data?.length ?? 0) > 1 ? () => setPicker('type') : undefined}
-          />
-          {(components.data?.length ?? 0) > 0 ? (
-            <DetailRow
-              icon="puzzle-outline"
-              label="Components"
-              value={
-                componentIds.length
-                  ? (components.data ?? [])
-                      .filter((component) => componentIds.includes(component.id))
-                      .map((component) => component.name)
-                      .join(', ')
-                  : 'None'
-              }
-              onPress={() => setPicker('components')}
-            />
-          ) : null}
-          <DetailRow
-            icon="signal-cellular-2"
-            label="Priority"
-            value={priority?.name ?? 'Default'}
-            leading={priority?.iconUrl ? <Icon url={priority.iconUrl} headers={headers} /> : null}
-            onPress={(priorities.data?.length ?? 0) > 0 ? () => setPicker('priority') : undefined}
-          />
-          <View style={{ paddingVertical: 12 }}>
-            <DateField
-              label="Due date"
-              iconName="flag-outline"
-              value={duedate ? `${duedate}T12:00:00` : null}
-              onChange={(value) => setDuedate(value ? localDay(value) : null)}
-            />
-          </View>
-          <DetailRow
-            icon="account-outline"
-            label="Assignee"
-            value={
-              assignee === 'me'
-                ? `${credentials.account.displayName} (you)`
-                : (assignee?.displayName ?? 'Unassigned')
-            }
-            leading={
-              assignee && assignee !== 'me' && assignee.avatarUrl ? (
-                <Icon url={assignee.avatarUrl} headers={headers} round />
-              ) : null
-            }
-            onPress={() => setPicker('assignee')}
-          />
-          <DetailRow
-            icon="pencil-outline"
-            label="Reporter"
-            value={reporter ? reporter.displayName : `${credentials.account.displayName} (you)`}
-            leading={reporter?.avatarUrl ? <Icon url={reporter.avatarUrl} headers={headers} round /> : null}
-            onPress={() => setPicker('reporter')}
-          />
-        </DetailsCard>
+            <EditorHeading title="Where" />
+            <PropertyChipRow>
+              <PropertyChip
+                icon="view-dashboard-outline"
+                label={boardLabel(board).name}
+                accessibilityLabel={`Board, ${boardLabel(board).name}`}
+                onPress={creatable.length > 1 ? () => setPicker('board') : undefined}
+              />
+              <PropertyChip
+                icon="view-column-outline"
+                label={detail.isLoading ? 'Loading…' : (column?.name ?? 'First column')}
+                accessibilityLabel={`Column, ${column?.name ?? 'first column'}`}
+                onPress={columns.length > 1 ? () => setPicker('column') : undefined}
+              />
+              {sprints.length > 0 ? (
+                <PropertyChip
+                  icon={sprint ? 'run-fast' : 'tray-full'}
+                  label={sprint?.name ?? 'Backlog'}
+                  accessibilityLabel={`Sprint, ${sprint?.name ?? 'backlog'}`}
+                  onPress={() => setPicker('sprint')}
+                />
+              ) : null}
+            </PropertyChipRow>
 
-        {!IOS ? (
-          <EditorPrimaryButton
-            label="Create issue"
-            busyLabel="Creating…"
-            icon="jira"
-            busy={creating}
-            disabled={!canCreate}
-            onPress={create}
-          />
+            <EditorHeading title="Details" />
+            <PropertyChipRow>
+              <PropertyChip
+                leading={
+                  assignee && assignee !== 'me' && assignee.avatarUrl ? (
+                    <Icon url={assignee.avatarUrl} headers={headers} round />
+                  ) : undefined
+                }
+                icon={assignee ? 'account' : 'account-outline'}
+                label={assignee === 'me' ? 'Assigned to you' : (assignee?.displayName ?? 'Unassigned')}
+                empty={assignee == null}
+                accessibilityLabel={`Assignee, ${assignee === 'me' ? 'you' : (assignee?.displayName ?? 'nobody')}`}
+                onPress={() => setPicker('assignee')}
+              />
+              <PropertyChip
+                leading={priority?.iconUrl ? <Icon url={priority.iconUrl} headers={headers} /> : undefined}
+                icon="signal-cellular-2"
+                label={priority?.name ?? 'Priority'}
+                empty={!priority}
+                accessibilityLabel={`Priority, ${priority?.name ?? 'default'}`}
+                onPress={(priorities.data?.length ?? 0) > 0 ? () => setPicker('priority') : undefined}
+              />
+              <DueDateChip value={duedate} onChange={setDuedate} />
+              {(components.data?.length ?? 0) > 0 ? (
+                <PropertyChip
+                  icon="puzzle-outline"
+                  label={
+                    componentIds.length
+                      ? (components.data ?? [])
+                          .filter((component) => componentIds.includes(component.id))
+                          .map((component) => component.name)
+                          .join(', ')
+                      : 'Components'
+                  }
+                  empty={componentIds.length === 0}
+                  onPress={() => setPicker('components')}
+                />
+              ) : null}
+              <PropertyChip
+                leading={reporter?.avatarUrl ? <Icon url={reporter.avatarUrl} headers={headers} round /> : undefined}
+                icon="pencil-outline"
+                label={reporter ? `Reported by ${reporter.displayName}` : 'Reported by you'}
+                accessibilityLabel={`Reporter, ${reporter?.displayName ?? 'you'}`}
+                onPress={() => setPicker('reporter')}
+              />
+            </PropertyChipRow>
+
+            <EditorPrimaryButton
+              label="Create issue"
+              busyLabel="Creating…"
+              icon="plus"
+              busy={creating}
+              disabled={!canCreate}
+              onPress={create}
+            />
+          </>
+        )}
+        {IOS ? (
+          <>
+            <EditorTitle
+              value={summary}
+              onChangeText={setSummary}
+              placeholder="What needs to be done?"
+              autoFocus
+              iconUrl={type?.iconUrl}
+              iconHeaders={headers}
+              meta={[board.projectKey, type?.name].filter(Boolean).join(' · ')}
+            />
+            <EditorNotes value={description} onChangeText={setDescription} placeholder="Description" />
+            <EditorChips values={labels} onChange={setLabels} />
+
+            <EditorHeading title="Details" />
+            <DetailsCard>
+              <DetailRow
+                icon="view-dashboard-outline"
+                label="Board"
+                value={boardLabel(board).name}
+                onPress={creatable.length > 1 ? () => setPicker('board') : undefined}
+              />
+              <DetailRow
+                icon="view-column-outline"
+                label="Column"
+                value={detail.isLoading ? 'Loading…' : (column?.name ?? 'First column')}
+                onPress={columns.length > 1 ? () => setPicker('column') : undefined}
+              />
+              {sprints.length > 0 ? (
+                <DetailRow
+                  icon="run-fast"
+                  label="Sprint"
+                  value={sprint?.name ?? 'Backlog'}
+                  onPress={() => setPicker('sprint')}
+                />
+              ) : null}
+              <DetailRow
+                icon="shape-outline"
+                label="Type"
+                value={types.isLoading ? 'Loading…' : (type?.name ?? 'Task')}
+                leading={type?.iconUrl ? <Icon url={type.iconUrl} headers={headers} /> : null}
+                onPress={(types.data?.length ?? 0) > 1 ? () => setPicker('type') : undefined}
+              />
+              {(components.data?.length ?? 0) > 0 ? (
+                <DetailRow
+                  icon="puzzle-outline"
+                  label="Components"
+                  value={
+                    componentIds.length
+                      ? (components.data ?? [])
+                          .filter((component) => componentIds.includes(component.id))
+                          .map((component) => component.name)
+                          .join(', ')
+                      : 'None'
+                  }
+                  onPress={() => setPicker('components')}
+                />
+              ) : null}
+              <DetailRow
+                icon="signal-cellular-2"
+                label="Priority"
+                value={priority?.name ?? 'Default'}
+                leading={priority?.iconUrl ? <Icon url={priority.iconUrl} headers={headers} /> : null}
+                onPress={(priorities.data?.length ?? 0) > 0 ? () => setPicker('priority') : undefined}
+              />
+              <View style={{ paddingVertical: 12 }}>
+                <DateField
+                  label="Due date"
+                  iconName="flag-outline"
+                  value={duedate ? `${duedate}T12:00:00` : null}
+                  onChange={(value) => setDuedate(value ? localDay(value) : null)}
+                />
+              </View>
+              <DetailRow
+                icon="account-outline"
+                label="Assignee"
+                value={
+                  assignee === 'me'
+                    ? `${credentials.account.displayName} (you)`
+                    : (assignee?.displayName ?? 'Unassigned')
+                }
+                leading={
+                  assignee && assignee !== 'me' && assignee.avatarUrl ? (
+                    <Icon url={assignee.avatarUrl} headers={headers} round />
+                  ) : null
+                }
+                onPress={() => setPicker('assignee')}
+              />
+              <DetailRow
+                icon="pencil-outline"
+                label="Reporter"
+                value={reporter ? reporter.displayName : `${credentials.account.displayName} (you)`}
+                leading={reporter?.avatarUrl ? <Icon url={reporter.avatarUrl} headers={headers} round /> : null}
+                onPress={() => setPicker('reporter')}
+              />
+            </DetailsCard>
+
+          </>
         ) : null}
       </KeyboardScrollView>
 

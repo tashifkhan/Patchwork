@@ -1,13 +1,16 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
-import { useState, type ReactNode } from 'react';
+import { DateTimePicker } from '@expo/ui/community/datetime-picker';
+import { Children, isValidElement, useState, type ReactNode } from 'react';
 import { Platform, Pressable } from 'react-native';
 
 import { MarkdownNotes } from '@/components/ui/markdown-notes';
 import { MarkdownViewer } from '@/components/ui/markdown-viewer';
 import { useTheme } from '@/components/theme/context';
+import { DateField } from '@/components/ui/date-field';
 import { LoadingSpinner } from '@/components/ui/loading';
 import { haptics } from '@/lib/haptics';
+import { withAlpha } from '@/lib/theme';
 import { Text, TextInput, View } from '@/tw';
 
 /**
@@ -283,9 +286,45 @@ export function EditorHeading({ title }: { title: string }) {
   );
 }
 
-/** One soft card holding detail rows, as in the New To-Do sheet. */
+/** Gap between the segments of an Android details list. */
+const SEGMENT_GAP = 2;
+/** Outer and inner corners of a segmented list (M3 Expressive grouped list). */
+const SEGMENT_OUTER = 20;
+const SEGMENT_INNER = 4;
+
+/**
+ * Detail rows grouped together. iOS: one soft card, as in the New To-Do
+ * sheet. Android: an M3 Expressive segmented list, each row its own container
+ * with large outer corners and small inner ones, two points apart.
+ */
 export function DetailsCard({ children }: { children: ReactNode }) {
   const { colors } = useTheme();
+  if (!IOS) {
+    const rows = Children.toArray(children).filter(isValidElement);
+    return (
+      <View style={{ marginTop: 6, gap: SEGMENT_GAP }}>
+        {rows.map((row, index) => {
+          const first = index === 0;
+          const last = index === rows.length - 1;
+          return (
+            <View
+              key={row.key ?? index}
+              style={{
+                overflow: 'hidden',
+                paddingHorizontal: 16,
+                borderTopLeftRadius: first ? SEGMENT_OUTER : SEGMENT_INNER,
+                borderTopRightRadius: first ? SEGMENT_OUTER : SEGMENT_INNER,
+                borderBottomLeftRadius: last ? SEGMENT_OUTER : SEGMENT_INNER,
+                borderBottomRightRadius: last ? SEGMENT_OUTER : SEGMENT_INNER,
+                backgroundColor: colors.surfaceContainer,
+              }}>
+              {row}
+            </View>
+          );
+        })}
+      </View>
+    );
+  }
   return (
     <View
       style={{
@@ -323,6 +362,71 @@ export function DetailRow({
   danger?: boolean;
 }) {
   const { colors } = useTheme();
+  if (!IOS) {
+    // Android: a two-line list item. The label sits above the value, so long
+    // names (people, sprints, boards) get the full width instead of truncating.
+    const body = (
+      <>
+        <View
+          style={{
+            width: 40,
+            height: 40,
+            borderRadius: 20,
+            alignItems: 'center',
+            justifyContent: 'center',
+            backgroundColor: danger ? withAlpha(colors.danger, 0.14) : colors.selectionBg,
+          }}>
+          <MaterialCommunityIcons name={icon} size={20} color={danger ? colors.danger : colors.onSelectionBg} />
+        </View>
+        <View style={{ flex: 1, gap: 2 }}>
+          <Text style={{ fontSize: 13, fontWeight: '500', letterSpacing: 0.2, color: colors.text2 }}>{label}</Text>
+          <View className="flex-row items-center" style={{ gap: 8 }}>
+            {leading}
+            <Text
+              numberOfLines={2}
+              style={{ flexShrink: 1, fontSize: 16, lineHeight: 22, color: danger ? colors.danger : colors.text }}>
+              {value ?? '—'}
+            </Text>
+          </View>
+        </View>
+        {loading ? (
+          <LoadingSpinner size={22} />
+        ) : (
+          (trailing ?? (onPress ? <MaterialCommunityIcons name="chevron-right" size={22} color={colors.text3} /> : null))
+        )}
+      </>
+    );
+    const rowStyle = {
+      flexDirection: 'row' as const,
+      alignItems: 'center' as const,
+      gap: 14,
+      minHeight: 72,
+      paddingVertical: 12,
+      marginHorizontal: -16,
+      paddingHorizontal: 16,
+    };
+    if (!onPress) {
+      return (
+        <View accessible accessibilityLabel={value ? `${label}, ${value}` : label} style={rowStyle}>
+          {body}
+        </View>
+      );
+    }
+    return (
+      <Pressable
+        onPress={() => {
+          haptics.tap();
+          onPress();
+        }}
+        disabled={loading}
+        accessibilityRole="button"
+        accessibilityLabel={value ? `${label}, ${value}` : label}
+        android_ripple={{ color: colors.separator }}
+        style={rowStyle}>
+        {body}
+      </Pressable>
+    );
+  }
   const content = (
     <>
       <MaterialCommunityIcons name={icon} size={20} color={danger ? colors.danger : colors.accent} />
@@ -366,6 +470,82 @@ export function DetailRow({
   );
 }
 
+/**
+ * Due date as a detail row. Android opens the Material date dialog straight
+ * away (Jira due dates are days, so there is no time step); iOS keeps the
+ * inline date field.
+ */
+export function DueDateRow({
+  value,
+  onChange,
+  editable = true,
+}: {
+  /** "2026-11-06" or null. */
+  value: string | null;
+  onChange: (value: string | null) => void;
+  editable?: boolean;
+}) {
+  const { colors } = useTheme();
+  const [open, setOpen] = useState(false);
+  if (IOS) {
+    if (!editable) return value ? <DetailRow icon="flag-outline" label="Due date" value={formatDue(value)} /> : null;
+    return (
+      <View style={{ paddingVertical: 12 }}>
+        <DateField
+          label="Due date"
+          iconName="flag-outline"
+          value={value ? `${value}T12:00:00` : null}
+          onChange={(next) => onChange(next ? dayOf(new Date(next)) : null)}
+        />
+      </View>
+    );
+  }
+  return (
+    <>
+      <DetailRow
+        icon="flag-outline"
+        label="Due date"
+        value={formatDue(value) ?? 'No due date'}
+        onPress={editable ? () => setOpen(true) : undefined}
+        trailing={
+          editable && value ? (
+            <Pressable
+              onPress={() => {
+                haptics.tap();
+                onChange(null);
+              }}
+              hitSlop={8}
+              accessibilityRole="button"
+              accessibilityLabel="Clear due date"
+              android_ripple={{ color: colors.separator, borderless: true, radius: 20 }}
+              style={{ width: 40, height: 40, alignItems: 'center', justifyContent: 'center' }}>
+              <MaterialCommunityIcons name="close" size={20} color={colors.text2} />
+            </Pressable>
+          ) : undefined
+        }
+      />
+      {open ? (
+        <DateTimePicker
+          mode="date"
+          presentation="dialog"
+          accentColor={colors.accent}
+          value={value ? new Date(`${value}T12:00:00`) : new Date()}
+          onValueChange={(_event, selected) => {
+            setOpen(false);
+            onChange(dayOf(selected));
+          }}
+          onDismiss={() => setOpen(false)}
+        />
+      ) : null}
+    </>
+  );
+}
+
+function dayOf(date: Date): string {
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
 /** The full-width primary action under the form (Android; iOS uses the nav bar). */
 export function EditorPrimaryButton({
   label,
@@ -401,11 +581,15 @@ export function EditorPrimaryButton({
         justifyContent: 'center',
         flexDirection: 'row',
         gap: 8,
-        backgroundColor: colors.accent,
-        opacity: disabled ? 0.4 : 1,
+        // M3 disabled: a 12% on-surface container and 38% content, not a faded accent.
+        backgroundColor: disabled && !busy ? withAlpha(colors.text, 0.12) : colors.accent,
       })}>
-      {busy ? <LoadingSpinner size={24} /> : <MaterialCommunityIcons name={icon} size={22} color={colors.onAccent} />}
-      <Text style={{ color: colors.onAccent, fontSize: 17, fontWeight: '600' }}>
+      {busy ? (
+        <LoadingSpinner size={24} />
+      ) : (
+        <MaterialCommunityIcons name={icon} size={22} color={disabled ? withAlpha(colors.text, 0.38) : colors.onAccent} />
+      )}
+      <Text style={{ color: disabled && !busy ? withAlpha(colors.text, 0.38) : colors.onAccent, fontSize: 17, fontWeight: '600' }}>
         {busy ? (busyLabel ?? label) : label}
       </Text>
     </Pressable>
