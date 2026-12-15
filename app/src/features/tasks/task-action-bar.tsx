@@ -58,6 +58,57 @@ export function TaskActionBar({
   );
 }
 
+export interface EditorBarAction {
+  icon: React.ComponentProps<typeof ToolbarIconButton>['icon'];
+  sf: React.ComponentProps<typeof ToolbarIconButton>['sf'];
+  label: string;
+  color?: string;
+  onPress: () => void;
+}
+
+/**
+ * M3 Expressive floating toolbar for an editor page (a Jira issue): quiet
+ * icon actions, then one filled primary pill. The primary swaps in place,
+ * e.g. Move while nothing is edited and Save once something is.
+ */
+export function EditorActionBar({
+  bottom,
+  actions,
+  primary,
+}: {
+  bottom: number;
+  actions: EditorBarAction[];
+  primary: EditorBarAction & { busy?: boolean; disabled?: boolean };
+}) {
+  const { colors } = useTheme();
+  return (
+    <KeyboardBar bottom={bottom}>
+      <ToolbarSurface dense={actions.length > 2}>
+        {actions.map((action) => (
+          <ToolbarIconButton key={action.label} dense={actions.length > 2} {...action} />
+        ))}
+        <ToolbarPrimaryButton
+          icon={primary.icon}
+          sf={primary.sf}
+          label={primary.label}
+          dense={actions.length > 2}
+          disabled={primary.disabled || primary.busy}
+          onPress={() => {
+            haptics.tap();
+            primary.onPress();
+          }}>
+          <Animated.Text
+            key={primary.label}
+            entering={ZoomIn.duration(DURATION.short3)}
+            style={{ color: colors.onAccent, fontSize: 16, fontWeight: '700' }}>
+            {primary.label}
+          </Animated.Text>
+        </ToolbarPrimaryButton>
+      </ToolbarSurface>
+    </KeyboardBar>
+  );
+}
+
 /**
  * Multi-select toolbar (long-press a to-do to start). Same surface as the
  * single to-do bar: the main action, completing, is the filled pill.

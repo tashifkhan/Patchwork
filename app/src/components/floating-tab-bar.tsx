@@ -185,7 +185,8 @@ export function FloatingTabBar({ state, emitter, navigateToTab }: FloatingTabBar
   // the keyboard is up and counts from the window's bottom edge.
   const keyboard = useReanimatedKeyboardAnimation();
   const keyboardOpen = useKeyboardState((state) => state.isVisible);
-  const hideForKeyboard = keyboardOpen && !searchFocused;
+  const hiddenByScreen = useTabBarChromeStore((s) => s.hideRequests > 0);
+  const hideForKeyboard = (keyboardOpen && !searchFocused) || hiddenByScreen;
   const keyboardStyle = useAnimatedStyle(() => {
     const height = -keyboard.height.value;
     if (searchFocused) {
@@ -194,7 +195,7 @@ export function FloatingTabBar({ state, emitter, navigateToTab }: FloatingTabBar
     }
     // Slide down and fade as the keyboard rises; this tracks the keyboard
     // frame by frame, so there is no gap or jump.
-    const shown = height > 1 ? 0 : 1;
+    const shown = hiddenByScreen || height > 1 ? 0 : 1;
     return {
       opacity: withTiming(shown, { duration: 160 }),
       transform: [
@@ -202,7 +203,7 @@ export function FloatingTabBar({ state, emitter, navigateToTab }: FloatingTabBar
         { scale: withTiming(shown ? 1 : 0.92, { duration: 180 }) },
       ],
     };
-  }, [searchFocused]);
+  }, [searchFocused, hiddenByScreen]);
   // M3 tone-based surfaces: the bar is surfaceContainer, which already
   // carries the palette's hue. The selected tab's pill is the tonal fill;
   // the other icons are muted.

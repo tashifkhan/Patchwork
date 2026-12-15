@@ -1,0 +1,15 @@
+export type ExpressiveShapeName =
+  | 'circle'
+  | 'cookie4'
+  | 'cookie6'
+  | 'cookie9'
+  | 'cookie12'
+  | 'clover4'
+  | 'clover8'
+  | 'sunny'
+  | 'verySunny'
+  | 'softBurst'
+  | 'pentagon'
+  | 'pill'
+  | 'arch'
+  | 'puffy';
