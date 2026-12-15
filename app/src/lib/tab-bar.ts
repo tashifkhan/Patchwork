@@ -1,3 +1,4 @@
+import { useFocusEffect } from 'expo-router';
 import { useCallback } from 'react';
 import { type NativeScrollEvent, type NativeSyntheticEvent, Platform } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -75,4 +76,13 @@ export function useTabBarMinimizeOnScroll() {
     },
     [floating, reportScroll]
   );
+}
+
+/**
+ * Hide the Android floating navbar while this screen is focused, for
+ * full-screen surfaces like a chat whose composer owns the bottom edge.
+ */
+export function useHideFloatingTabBar() {
+  const requestHide = useTabBarChromeStore((s) => s.requestHide);
+  useFocusEffect(useCallback(() => requestHide(), [requestHide]));
 }

@@ -2,6 +2,7 @@ import {
   assignJiraIssue,
   createJiraIssue,
   createJiraSubtask,
+  uploadJiraAttachment,
   deleteJiraIssue,
   fetchJiraIssue,
   fetchJiraIssueTypes,
@@ -18,7 +19,7 @@ import {
   type JiraBoardDetail,
   type JiraIssueType,
 } from '@/api/jira';
-import { generateBoardAssistantJson, localTimeContext, readAudioAttachment } from '@/features/ai/generate-tasks';
+import { generateBoardAssistantJson, localTimeContext, readAudioAttachment, readImageAttachment } from '@/features/ai/generate-tasks';
 import type { JiraCredentials } from '@/lib/credentials-types';
 
 import {
@@ -74,9 +75,11 @@ const stagedId = () => `act-${Date.now().toString(36)}-${(nextId += 1)}`;
 export async function askBoardAssistant(input: {
   credentials: JiraCredentials;
   context: BoardAssistantContext;
-  request: { text: string } | { audioUri: string; mimeType: string };
+  request: { text: string; image?: { uri: string; mimeType: string } } | { audioUri: string; mimeType: string };
   history: AssistantTurn[];
   current: BoardAction[];
+  /** Saved custom instructions, sent with every request. */
+  instructions?: string;
 }): Promise<AssistantAnswer> {
   const typed = 'text' in input.request ? input.request.text : undefined;
   const prompt = buildBoardAssistantPrompt({
@@ -85,9 +88,15 @@ export async function askBoardAssistant(input: {
     request: typed,
     history: input.history,
     current: input.current,
+    image: 'image' in input.request && input.request.image != null,
+    instructions: input.instructions,
   });
   const attachment =
-    'audioUri' in input.request ? await readAudioAttachment(input.request.audioUri, input.request.mimeType) : undefined;
+    'audioUri' in input.request
+      ? await readAudioAttachment(input.request.audioUri, input.request.mimeType)
+      : input.request.image
+        ? await readImageAttachment(input.request.image.uri, input.request.image.mimeType)
+        : undefined;
   const json = await generateBoardAssistantJson(prompt, attachment);
   const plan = parseBoardPlan(json, input.context);
   // No speech heard: no plan, whatever else the model wrote.
@@ -185,7 +194,9 @@ export async function runStagedAction(
   credentials: JiraCredentials,
   board: JiraBoard,
   detail: JiraBoardDetail | undefined,
-  staged: StagedAction
+  staged: StagedAction,
+  /** The photo sent with the request; created issues get it attached. */
+  image?: { uri: string; mimeType: string; name: string }
 ): Promise<{ result: string; touched: string[] }> {
   const { action, resolved } = staged;
   const column = (name: string) => {
@@ -221,6 +232,13 @@ export async function runStagedAction(
       });
       const subtasks: string[] = [];
       const failed: string[] = [];
+      if (image) {
+        try {
+          await uploadJiraAttachment(credentials, created.key, image);
+        } catch (error) {
+          failed.push(`The image: ${error instanceof Error ? error.message : 'upload failed'}`);
+        }
+      }
       for (const summary of action.subtasks ?? []) {
         try {
           subtasks.push((await createJiraSubtask(credentials, { parentKey: created.key, summary })).key);
@@ -229,10 +247,10 @@ export async function runStagedAction(
         }
       }
       if (failed.length) {
-        throw new Error(`Created ${created.key}, but ${failed.length} sub-task${failed.length === 1 ? '' : 's'} failed. ${failed.join(' ')}`);
+        throw new Error(`Created ${created.key}, but ${failed.length} step${failed.length === 1 ? '' : 's'} failed. ${failed.join(' ')}`);
       }
       return {
-        result: subtasks.length ? `Created ${created.key} with ${subtasks.length} sub-tasks` : `Created ${created.key}`,
+        result: `Created ${created.key}${image ? ' with the image' : ''}${subtasks.length ? `${image ? ' and' : ' with'} ${subtasks.length} sub-tasks` : ''}`,
         touched: [created.key],
       };
     }

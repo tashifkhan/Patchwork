@@ -58,6 +58,17 @@ export function dictationBlocker(): DictationBlocker | null {
 }
 
 /**
+ * Why a photo can't go to the AI, or null when a model in the ladder takes
+ * images. Checked when "add a photo" is tapped, before anything is picked.
+ */
+export function imageBlocker(): string | null {
+  const configured = configuredModels();
+  if (configured.length === 0) return 'Photos need an AI model. Add one in Settings > AI import.';
+  if (configured.some(supportsImage)) return null;
+  return 'None of your AI models can read images. In Settings > AI import, add one marked Image, such as Gemini Flash.';
+}
+
+/**
  * Send a voice note to an audio-capable model, which listens, transcribes and
  * returns staged to-dos in the same shape as text and photo imports. Models
  * that can't hear audio are skipped; the rest are tried in ladder order until
@@ -95,8 +106,20 @@ export async function readAudioAttachment(uri: string, mimeType: string): Promis
   return { kind: 'audio', mimeType, data: bytesToBase64(bytes) };
 }
 
+/** Photos for the board assistant; providers cap inline images around 20 MB. */
+const MAX_IMAGE_BYTES = 15 * 1024 * 1024;
+
+/** An image as an AI attachment, for the board assistant. */
+export async function readImageAttachment(uri: string, mimeType: string): Promise<Attachment> {
+  const response = await fetch(uri);
+  const bytes = await response.arrayBuffer();
+  if (bytes.byteLength === 0) throw new ApiError(400, 'That image is empty.');
+  if (bytes.byteLength > MAX_IMAGE_BYTES) throw new ApiError(413, 'That image is too large. Try a smaller one.');
+  return { kind: 'image', mimeType, data: bytesToBase64(bytes) };
+}
+
 /**
- * Run `prompt` (and an optional voice note) down the AI ladder and return
+ * Run `prompt` (and an optional voice note or image) down the AI ladder and return
  * the reply's JSON text. The reply must be an object with an `actions` array.
  */
 export function generateBoardAssistantJson(prompt: string, attachment?: Attachment): Promise<string> {

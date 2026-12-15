@@ -33,6 +33,7 @@ import {
   type JiraSubtask,
   type JiraUser,
 } from '@/api/jira';
+import { MenuView } from '@/components/ui/menu';
 import { ParentPickerSheet } from '@/components/boards/parent-picker-sheet';
 import { SubtaskSection } from '@/components/boards/subtask-section';
 import { useJiraSubtaskActions } from '@/features/boards/use-jira-subtasks';
@@ -40,20 +41,21 @@ import { AdfViewer } from '@/components/boards/adf-viewer';
 import {
   DetailRow,
   DetailsCard,
+  DueDateRow,
   EDITOR_CONTENT,
   EditorActionRow,
   EditorChips,
   EditorHeading,
   EditorNotes,
-  EditorPrimaryButton,
   EditorTitle,
   EDITOR_TEXT_INSET,
 } from '@/components/boards/item-editor';
 import { ACTION_BAR_CLEARANCE, KeyboardScrollView } from '@/components/ui/keyboard';
 import { PickerSheet } from '@/components/boards/picker-sheet';
+import { ExpressiveShape } from '@/components/ui/expressive-shape';
+import { PropertyChip, PropertyChipRow, useStatusTone } from '@/components/boards/property-chips';
 import { HeaderTextButton } from '@/components/settings/settings-list';
-import { DateField } from '@/components/ui/date-field';
-import { TaskActionBar } from '@/features/tasks/task-action-bar';
+import { EditorActionBar, TaskActionBar } from '@/features/tasks/task-action-bar';
 import { EmptyState } from '@/components/ui/empty-state';
 import { LoadingState } from '@/components/ui/loading';
 import { useTheme } from '@/components/theme/context';
@@ -411,6 +413,7 @@ function IssueEditor({
   const canSave = dirty && summary.trim().length > 0 && !save.isPending;
   const meta = [issue.key, issue.type?.name].filter(Boolean).join(' · ');
   const mine = issue.assignee?.accountId === credentials.account.accountId;
+  const statusTone = useStatusTone(issue.status.category);
   const me = credentials.account.accountId;
 
   /** One person in a picker, with their Jira avatar. */
@@ -482,6 +485,37 @@ function IssueEditor({
           iconHeaders={headers}
           meta={meta}
         />
+        {!IOS ? (
+          <PropertyChipRow inset={EDITOR_TEXT_INSET}>
+            <PropertyChip
+              icon={statusTone.icon}
+              label={transition.isPending ? 'Moving…' : issue.status.name}
+              tone={statusTone}
+              loading={transition.isPending}
+              accessibilityLabel={`Status, ${issue.status.name}. Change status`}
+              onPress={() => setPicker('status')}
+            />
+            <PropertyChip
+              leading={priority?.iconUrl ? <Avatar url={priority.iconUrl} headers={headers} square size={18} /> : undefined}
+              icon="signal-cellular-2"
+              label={priority?.name ?? 'Priority'}
+              empty={!priority}
+              accessibilityLabel={`Priority, ${priority?.name ?? 'none'}`}
+              onPress={issue.editable.priority ? () => setPicker('priority') : undefined}
+            />
+            <PropertyChip
+              leading={
+                issue.assignee?.avatarUrl ? <Avatar url={issue.assignee.avatarUrl} headers={headers} size={22} /> : undefined
+              }
+              icon="account-outline"
+              label={issue.assignee ? (mine ? 'You' : issue.assignee.displayName) : 'Assign'}
+              empty={!issue.assignee}
+              loading={assign.isPending}
+              accessibilityLabel={`Assignee, ${issue.assignee?.displayName ?? 'unassigned'}`}
+              onPress={() => setPicker('assignee')}
+            />
+          </PropertyChipRow>
+        ) : null}
         {issue.editable.description ? (
           segments.map((segment, index) =>
             segment.kind === 'rich' ? (
@@ -542,29 +576,33 @@ function IssueEditor({
 
         <EditorHeading title="Details" />
         <DetailsCard>
-          <DetailRow
-            icon="progress-check"
-            label="Status"
-            value={transition.isPending ? 'Moving…' : issue.status.name}
-            loading={transition.isPending}
-            onPress={() => setPicker('status')}
-          />
-          <DetailRow
-            icon="account-outline"
-            label="Assignee"
-            value={
-              issue.assignee
-                ? mine
-                  ? `${issue.assignee.displayName} (you)`
-                  : issue.assignee.displayName
-                : 'Unassigned'
-            }
-            leading={
-              issue.assignee?.avatarUrl ? <Avatar url={issue.assignee.avatarUrl} headers={headers} /> : null
-            }
-            loading={assign.isPending}
-            onPress={() => setPicker('assignee')}
-          />
+          {IOS ? (
+            <DetailRow
+              icon="progress-check"
+              label="Status"
+              value={transition.isPending ? 'Moving…' : issue.status.name}
+              loading={transition.isPending}
+              onPress={() => setPicker('status')}
+            />
+          ) : null}
+          {IOS ? (
+            <DetailRow
+              icon="account-outline"
+              label="Assignee"
+              value={
+                issue.assignee
+                  ? mine
+                    ? `${issue.assignee.displayName} (you)`
+                    : issue.assignee.displayName
+                  : 'Unassigned'
+              }
+              leading={
+                issue.assignee?.avatarUrl ? <Avatar url={issue.assignee.avatarUrl} headers={headers} /> : null
+              }
+              loading={assign.isPending}
+              onPress={() => setPicker('assignee')}
+            />
+          ) : null}
           {sprintBoards.length > 1 ? (
             <DetailRow
               icon="view-dashboard-outline"
@@ -590,22 +628,17 @@ function IssueEditor({
               onPress={canEditComponents ? () => setPicker('components') : undefined}
             />
           ) : null}
-          <DetailRow
-            icon="signal-cellular-2"
-            label="Priority"
-            value={priority?.name ?? 'None'}
-            leading={priority?.iconUrl ? <Avatar url={priority.iconUrl} headers={headers} square /> : null}
-            onPress={issue.editable.priority ? () => setPicker('priority') : undefined}
-          />
-          {issue.editable.duedate ? (
-            <View style={{ paddingVertical: 12 }}>
-              <DateField
-                label="Due date"
-                iconName="flag-outline"
-                value={duedate ? `${duedate}T12:00:00` : null}
-                onChange={(value) => setDuedate(value ? localDay(value) : null)}
-              />
-            </View>
+          {IOS ? (
+            <DetailRow
+              icon="signal-cellular-2"
+              label="Priority"
+              value={priority?.name ?? 'None'}
+              leading={priority?.iconUrl ? <Avatar url={priority.iconUrl} headers={headers} square /> : null}
+              onPress={issue.editable.priority ? () => setPicker('priority') : undefined}
+            />
+          ) : null}
+          {issue.editable.duedate || (!IOS && duedate) ? (
+            <DueDateRow value={duedate} onChange={setDuedate} editable={issue.editable.duedate} />
           ) : null}
           {issue.reporter ? (
             <DetailRow
@@ -621,18 +654,34 @@ function IssueEditor({
               onPress={issue.editable.reporter ? () => setPicker('reporter') : undefined}
             />
           ) : null}
+          {IOS ? null : issue.isSubtask ? (
+            <MenuView
+              actions={[
+                { id: 'move', title: 'Move to another parent' },
+                { id: 'promote', title: 'Make it a standalone issue' },
+              ]}
+              onPressAction={({ nativeEvent }) => {
+                if (nativeEvent.event === 'move') setReparenting({ key: issue.key, fromParentKey: issue.parent?.key });
+                else if (nativeEvent.event === 'promote') setPromoteVisible(true);
+              }}>
+              <DetailRow
+                icon="file-tree-outline"
+                label="Parent"
+                value={issue.parent ? `${issue.parent.key} ${issue.parent.summary}` : 'None'}
+                trailing={<MaterialCommunityIcons name="menu-down" size={22} color={colors.text3} />}
+              />
+            </MenuView>
+          ) : issue.subtasks.length === 0 ? (
+            <DetailRow
+              icon="file-tree-outline"
+              label="Parent"
+              value="None"
+              onPress={() => setReparenting({ key: issue.key })}
+            />
+          ) : null}
         </DetailsCard>
 
-        {!IOS ? (
-          <EditorPrimaryButton
-            label="Save changes"
-            busyLabel="Saving…"
-            busy={save.isPending}
-            disabled={!canSave}
-            onPress={() => save.mutate()}
-          />
-        ) : null}
-        {issue.isSubtask ? (
+        {!IOS ? null : issue.isSubtask ? (
           <>
             <EditorActionRow
               icon="file-tree-outline"
@@ -652,19 +701,52 @@ function IssueEditor({
             onPress={() => setReparenting({ key: issue.key })}
           />
         ) : null}
-        <EditorActionRow
-          icon="open-in-new"
-          label="Open in Jira"
-          onPress={() => void WebBrowser.openBrowserAsync(jiraIssueUrl(credentials, issue.key))}
-        />
+        {IOS ? (
+          <EditorActionRow
+            icon="open-in-new"
+            label="Open in Jira"
+            onPress={() => void WebBrowser.openBrowserAsync(jiraIssueUrl(credentials, issue.key))}
+          />
+        ) : null}
       </KeyboardScrollView>
 
-      <TaskActionBar
-        bottom={barBottom}
-        onMove={() => setPicker('status')}
-        onDelete={() => setDeleteVisible(true)}
-        deleteLabel="Delete issue"
-      />
+      {IOS ? (
+        <TaskActionBar
+          bottom={barBottom}
+          onMove={() => setPicker('status')}
+          onDelete={() => setDeleteVisible(true)}
+          deleteLabel="Delete issue"
+        />
+      ) : (
+        <EditorActionBar
+          bottom={barBottom}
+          actions={[
+            { icon: 'trash-can-outline', sf: 'trash', label: 'Delete issue', color: colors.red, onPress: () => setDeleteVisible(true) },
+            {
+              icon: 'open-in-new',
+              sf: 'arrow.up.right.square',
+              label: 'Open in Jira',
+              onPress: () => void WebBrowser.openBrowserAsync(jiraIssueUrl(credentials, issue.key)),
+            },
+          ]}
+          primary={
+            dirty
+              ? {
+                  icon: 'check',
+                  sf: 'checkmark',
+                  label: save.isPending ? 'Saving…' : nextInQueue ? 'Save, next' : 'Save',
+                  busy: save.isPending,
+                  disabled: !canSave,
+                  onPress: () => save.mutate(),
+                }
+              : queue && queueIndex >= 0
+                ? nextInQueue
+                  ? { icon: 'arrow-right', sf: 'arrow.right', label: 'Next', onPress: () => goTo(nextInQueue) }
+                  : { icon: 'check', sf: 'checkmark', label: 'Done', onPress: () => router.back() }
+                : { icon: 'arrow-right', sf: 'arrow.right', label: 'Move', onPress: () => setPicker('status') }
+          }
+        />
+      )}
 
       <PickerSheet
         visible={picker === 'status'}
@@ -963,6 +1045,11 @@ function IssueEditor({
 }
 
 /** "Reviewing 2 of 5" with previous and next, above the issue. */
+/**
+ * Reviewing what the assistant changed, one issue at a time: what this is,
+ * where you are (a segmented track, one segment per issue), and a connected
+ * previous / next pair.
+ */
 function QueueBar({
   index,
   total,
@@ -978,37 +1065,68 @@ function QueueBar({
   onNext?: () => void;
 }) {
   const { colors } = useTheme();
-  const step = (icon: 'chevron-left' | 'chevron-right', label: string, onPress?: () => void) => (
+  const step = (icon: 'chevron-left' | 'chevron-right', label: string, side: 'left' | 'right', onPress?: () => void) => (
     <Pressable
       onPress={onPress}
       disabled={!onPress}
       accessibilityRole="button"
       accessibilityLabel={label}
-      hitSlop={6}
+      android_ripple={{ color: colors.separator }}
       style={({ pressed }) => ({
-        width: 40,
+        width: 48,
         height: 40,
-        borderRadius: pressed ? 12 : 20,
+        overflow: 'hidden',
         alignItems: 'center',
         justifyContent: 'center',
-        backgroundColor: onPress ? colors.bg3 : 'transparent',
-        opacity: onPress ? 1 : 0.35,
+        // Connected button group: round outer ends, small inner corners.
+        borderTopLeftRadius: side === 'left' ? 20 : pressed ? 4 : 8,
+        borderBottomLeftRadius: side === 'left' ? 20 : pressed ? 4 : 8,
+        borderTopRightRadius: side === 'right' ? 20 : pressed ? 4 : 8,
+        borderBottomRightRadius: side === 'right' ? 20 : pressed ? 4 : 8,
+        backgroundColor: onPress ? colors.selectionBg : colors.surfaceContainerHigh,
       })}>
-      <MaterialCommunityIcons name={icon} size={24} color={colors.text} />
+      <MaterialCommunityIcons name={icon} size={24} color={onPress ? colors.onSelectionBg : colors.text3} />
     </Pressable>
   );
   return (
     <View
-      className="flex-row items-center"
-      style={{ gap: 12, marginBottom: 12, padding: 8, paddingLeft: 16, borderRadius: 24, backgroundColor: colors.bg2 }}>
-      <View style={{ flex: 1 }}>
-        <Text style={{ fontSize: 15, fontWeight: '600', color: colors.text }}>{`Reviewing ${index + 1} of ${total}`}</Text>
-        <Text style={{ fontSize: 13, color: colors.text2 }}>
-          {dirty ? 'Save keeps your edits and moves on' : onNext ? 'Save or skip to the next one' : 'Last one'}
-        </Text>
+      style={{
+        marginBottom: 16,
+        padding: 14,
+        paddingLeft: 16,
+        gap: 12,
+        borderRadius: 24,
+        borderCurve: 'continuous',
+        backgroundColor: colors.surfaceContainer,
+      }}>
+      <View className="flex-row items-center" style={{ gap: 12 }}>
+        <ExpressiveShape shape="sunny" size={36} color={colors.primaryContainer}>
+          <MaterialCommunityIcons name="creation" size={18} color={colors.onPrimaryContainer} />
+        </ExpressiveShape>
+        <View style={{ flex: 1 }}>
+          <Text style={{ fontSize: 15, fontWeight: '600', color: colors.text }}>{`Reviewing ${index + 1} of ${total}`}</Text>
+          <Text style={{ fontSize: 13, color: colors.text2 }}>
+            {dirty ? 'Save keeps your edits and moves on' : onNext ? 'Changed by the assistant' : 'Last one'}
+          </Text>
+        </View>
+        <View className="flex-row" style={{ gap: 2 }}>
+          {step('chevron-left', 'Previous issue', 'left', onPrevious)}
+          {step('chevron-right', dirty ? 'Skip to the next issue without saving' : 'Next issue', 'right', onNext)}
+        </View>
       </View>
-      {step('chevron-left', 'Previous issue', onPrevious)}
-      {step('chevron-right', dirty ? 'Skip to the next issue without saving' : 'Next issue', onNext)}
+      <View className="flex-row" style={{ gap: 4 }}>
+        {Array.from({ length: total }, (_, at) => (
+          <View
+            key={at}
+            style={{
+              flex: 1,
+              height: 4,
+              borderRadius: 2,
+              backgroundColor: at <= index ? colors.accent : colors.surfaceContainerHighest,
+            }}
+          />
+        ))}
+      </View>
     </View>
   );
 }
@@ -1075,11 +1193,4 @@ function Avatar({
       accessibilityIgnoresInvertColors
     />
   );
-}
-
-/** The calendar day of an ISO timestamp in local time, as Jira's YYYY-MM-DD. */
-function localDay(iso: string): string {
-  const date = new Date(iso);
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 }

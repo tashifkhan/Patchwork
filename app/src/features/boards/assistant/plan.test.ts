@@ -164,4 +164,22 @@ describe('describing actions', () => {
     expect(actionKeys({ type: 'open', keys: ['NOVA-1', 'NOVA-2'] })).toEqual(['NOVA-1', 'NOVA-2']);
     expect(actionKeys({ type: 'make_subtask', key: 'NOVA-1', parent: 'NOVA-9' })).toEqual(['NOVA-1']);
   });
+
+  test('the prompt carries custom instructions and notes an attached image', () => {
+    const prompt = buildBoardAssistantPrompt({
+      context,
+      timeContext: 'now',
+      request: 'log this',
+      history: [],
+      current: [],
+      image: true,
+      instructions: '  Assign new bugs to me.\n',
+    });
+    expect(prompt).toContain('custom instructions');
+    expect(prompt).toContain('<<<\nAssign new bugs to me.\n>>>');
+    expect(prompt).toContain('They attached an image');
+    const plain = buildBoardAssistantPrompt({ context, timeContext: 'now', request: 'x', history: [], current: [], instructions: '   ' });
+    expect(plain).not.toContain('custom instructions');
+    expect(plain).not.toContain('attached an image');
+  });
 });

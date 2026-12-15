@@ -58,15 +58,12 @@ export function SubtaskSection({
   return (
     <>
       <EditorHeading title={total ? `Sub-tasks · ${done} of ${total} done` : 'Sub-tasks'} />
+      {/* Android: the progress sits above the segmented list, not in a segment of its own. */}
+      {total && !IOS ? <Progress done={done} total={total} /> : null}
       <DetailsCard>
-        {total ? (
+        {total && IOS ? (
           <View style={{ paddingTop: 12, paddingBottom: 4 }}>
-            <View style={{ height: 4, borderRadius: 2, backgroundColor: colors.bg3, overflow: 'hidden' }}>
-              <Animated.View
-                layout={LinearTransition.duration(220)}
-                style={{ width: `${(done / total) * 100}%`, height: 4, borderRadius: 2, backgroundColor: colors.accent }}
-              />
-            </View>
+            <Progress done={done} total={total} />
           </View>
         ) : null}
         {subtasks.map((sub, index) => {
@@ -83,7 +80,7 @@ export function SubtaskSection({
                 alignItems: 'center',
                 minHeight: 56,
                 gap: 4,
-                borderTopWidth: index === 0 ? 0 : 0.5,
+                borderTopWidth: index === 0 || !IOS ? 0 : 0.5,
                 borderTopColor: colors.separator,
               }}>
               <Pressable
@@ -157,7 +154,7 @@ export function SubtaskSection({
             style={{
               minHeight: 56,
               gap: 4,
-              borderTopWidth: total ? 0.5 : 0,
+              borderTopWidth: total && IOS ? 0.5 : 0,
               borderTopColor: colors.separator,
             }}>
             <View style={{ width: 32 }}>
@@ -192,6 +189,19 @@ export function SubtaskSection({
         ) : null}
       </DetailsCard>
     </>
+  );
+}
+
+function Progress({ done, total }: { done: number; total: number }) {
+  const { colors } = useTheme();
+  const height = IOS ? 4 : 6;
+  return (
+    <View style={{ height, borderRadius: height / 2, backgroundColor: IOS ? colors.bg3 : colors.surfaceContainerHighest, overflow: 'hidden', marginBottom: IOS ? 0 : 4 }}>
+      <Animated.View
+        layout={LinearTransition.duration(220)}
+        style={{ width: `${(done / total) * 100}%`, height, borderRadius: height / 2, backgroundColor: colors.accent }}
+      />
+    </View>
   );
 }
 

@@ -1106,6 +1106,44 @@ export async function fetchJiraTransitions(creds: JiraCredentials, key: string):
 }
 
 /** Delete an issue. Jira refuses when it has subtasks, and says so. */
+/** Attach a local file (a photo from the assistant) to an issue. */
+export async function uploadJiraAttachment(
+  creds: JiraCredentials,
+  key: string,
+  file: { uri: string; mimeType: string; name: string }
+): Promise<void> {
+  const client = new JiraClient(creds);
+  const form = new FormData();
+  // React Native's FormData takes a file as { uri, name, type }.
+  form.append('file', { uri: file.uri, name: file.name, type: file.mimeType } as unknown as Blob);
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS * 3);
+  try {
+    const response = await fetch(`${creds.site}/rest/api/3/issue/${encodeURIComponent(key)}/attachments`, {
+      method: 'POST',
+      headers: { Authorization: client.authHeader, Accept: 'application/json', 'X-Atlassian-Token': 'no-check' },
+      body: form,
+      signal: controller.signal,
+    });
+    if (!response.ok) {
+      const text = await response.text();
+      let data: unknown;
+      try {
+        data = text ? JSON.parse(text) : undefined;
+      } catch {
+        data = undefined;
+      }
+      throw errorFromResponse(response.status, data);
+    }
+  } catch (error) {
+    if (error instanceof JiraError) throw error;
+    if (controller.signal.aborted) throw new JiraError('Jira took too long to take the image.');
+    throw new JiraError(error instanceof Error && error.message ? error.message : 'Could not upload the image.');
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
 export async function deleteJiraIssue(creds: JiraCredentials, key: string): Promise<void> {
   await new JiraClient(creds).request('DELETE', `/rest/api/3/issue/${encodeURIComponent(key)}`);
 }

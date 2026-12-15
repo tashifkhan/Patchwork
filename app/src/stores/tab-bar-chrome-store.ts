@@ -8,6 +8,9 @@ interface TabBarChromeState {
   minimized: boolean;
   lastScrollY: number;
   floatingSearchQuery: string;
+  /** Screens that want the bar out of the way (full-screen chat). */
+  hideRequests: number;
+  requestHide: () => () => void;
   setMinimized: (minimized: boolean) => void;
   expand: () => void;
   /** Feed vertical scroll offsets from tab root screens. */
@@ -19,6 +22,16 @@ export const useTabBarChromeStore = create<TabBarChromeState>((set, get) => ({
   minimized: false,
   lastScrollY: 0,
   floatingSearchQuery: '',
+  hideRequests: 0,
+  requestHide: () => {
+    set((state) => ({ hideRequests: state.hideRequests + 1 }));
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      set((state) => ({ hideRequests: Math.max(0, state.hideRequests - 1) }));
+    };
+  },
   setMinimized: (minimized) => set({ minimized }),
   expand: () => set({ minimized: false }),
   reportScroll: (y) => {
