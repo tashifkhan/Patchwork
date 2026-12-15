@@ -2,6 +2,23 @@
 
 All notable changes to Patchwork. Versions follow semver, and each section is the source for that tag's GitHub release body.
 
+## [1.18.0] - 2026-12-15
+
+### Added
+
+- Send a photo to the board assistant. Tap + in the message bar and pick Photos or Camera. The assistant reads the image, and issues it creates get the photo attached in Jira.
+- Custom instructions for the board assistant. Open them from the sliders button, the welcome screen or the + menu. Write your own rules or tap an idea such as "Bugs go to me", and the assistant follows them on every request, on every board.
+- Tap a change in the assistant's plan to see all of it: every field a new issue gets, its full description and sub-tasks, and each issue's value before and after. Leave a change out or add it back from there.
+
+### Changed
+
+- The board assistant is a proper chat. The tab bar steps aside, the message bar is docked at the bottom with the mic or send button on the right, and your message shows the moment you send it.
+- While you talk to the assistant, five bars follow your voice smoothly instead of the old jumpy waveform.
+- After applying a plan, the issue page shows "Reviewing 1 of 5" with a progress track and previous and next buttons.
+- On Android, the board top bar keeps the back button, title, assistant button and one overflow menu. New issue, Talk to board, columns and Open in Jira live in that menu.
+- On Android, the issue page puts status, priority and assignee in chips under the title, lists the other details as two-line rows, and moves delete, open in Jira and save into a floating toolbar. A sub-task's parent is a row in the details list.
+- On Android, the new issue sheet uses chips for where the issue goes and its details, and a button group for the issue type.
+
 ## [1.17.0] - 2026-12-15
 
 ### Added
