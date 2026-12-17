@@ -26,10 +26,13 @@ export const BoardCard = memo(function BoardCard({
   imageHeaders,
   onPress,
   onLongPress,
+  onOpenSubtask,
 }: {
   card: BoardCardItem;
   imageHeaders?: Record<string, string>;
   onPress: () => void;
+  /** Tap a sub-task with a key (Jira) to open it. */
+  onOpenSubtask?: (key: string) => void;
   /** Without it the card is draggable, and the board's gesture owns long-press. */
   onLongPress?: () => void;
 }) {
@@ -120,7 +123,7 @@ export const BoardCard = memo(function BoardCard({
           ) : null}
         </View>
 
-        {expanded && subtasks.length ? <SubtaskList subtasks={subtasks} /> : null}
+        {expanded && subtasks.length ? <SubtaskList subtasks={subtasks} onOpen={onOpenSubtask} /> : null}
 
         {hasFooter ? (
           <View className="flex-row items-center justify-end" style={{ gap: 6, minHeight: 24 }}>
@@ -210,8 +213,8 @@ function SubtaskPill({
   );
 }
 
-/** The card's sub-items, one per row, ticked ones struck through. */
-function SubtaskList({ subtasks }: { subtasks: BoardSubtask[] }) {
+/** The card's sub-items, one per row, ticked ones struck through. Jira sub-tasks open on tap. */
+function SubtaskList({ subtasks, onOpen }: { subtasks: BoardSubtask[]; onOpen?: (key: string) => void }) {
   const { colors } = useTheme();
   return (
     <Animated.View
@@ -219,15 +222,25 @@ function SubtaskList({ subtasks }: { subtasks: BoardSubtask[] }) {
       exiting={FadeOut.duration(120)}
       style={{ borderRadius: 12, backgroundColor: colors.bg2, paddingVertical: 4, paddingHorizontal: 10 }}>
       {subtasks.map((sub, index) => (
-        <View
+        <Pressable
           key={`${sub.key ?? sub.title}-${index}`}
-          className="flex-row items-center"
-          style={{
+          disabled={!onOpen || !sub.key}
+          onPress={() => {
+            if (!sub.key || !onOpen) return;
+            haptics.tap();
+            onOpen(sub.key);
+          }}
+          accessibilityRole={onOpen && sub.key ? 'button' : undefined}
+          accessibilityLabel={`${sub.title}${sub.done ? ', done' : ''}`}
+          style={({ pressed }) => ({
+            flexDirection: 'row',
+            alignItems: 'center',
             gap: 8,
             minHeight: 34,
             borderTopWidth: index === 0 ? 0 : 0.5,
             borderTopColor: colors.separator,
-          }}>
+            opacity: pressed ? 0.6 : 1,
+          })}>
           <MaterialCommunityIcons
             name={sub.done ? 'checkbox-marked-circle' : 'checkbox-blank-circle-outline'}
             size={16}
@@ -244,7 +257,8 @@ function SubtaskList({ subtasks }: { subtasks: BoardSubtask[] }) {
             {sub.title}
           </Text>
           {sub.key ? <Text style={{ fontSize: 11, color: colors.text3 }}>{sub.key}</Text> : null}
-        </View>
+          {sub.key && onOpen ? <MaterialCommunityIcons name="chevron-right" size={14} color={colors.text3} /> : null}
+        </Pressable>
       ))}
     </Animated.View>
   );

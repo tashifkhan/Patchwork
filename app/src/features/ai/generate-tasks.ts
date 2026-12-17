@@ -16,7 +16,7 @@ import { useSettingsStore } from '@/stores/settings-store';
 type Attachment = { kind: 'image' | 'audio'; mimeType: string; data: string };
 
 /** Tags each request in RelayRoom's Usage view. */
-type Feature = 'draft' | 'refine' | 'photo-import' | 'dictation' | 'brain-dump';
+type Feature = 'draft' | 'refine' | 'photo-import' | 'dictation' | 'brain-dump' | 'board-assistant';
 
 /** Voice notes are short; this keeps the request well under provider inline limits. */
 const MAX_AUDIO_BYTES = 15 * 1024 * 1024;
@@ -80,6 +80,30 @@ export async function dictateTasks(input: DictationInput): Promise<AiTasksRespon
   if (heardNothing(responseText)) return { tasks: [] };
   return { tasks: parseTaskJson(responseText, input.availableLists, input.availableTags) };
 }
+
+/**
+ * A voice note as an AI attachment, after the same size checks dictation
+ * uses. For features outside this file (the board assistant).
+ */
+export async function readAudioAttachment(uri: string, mimeType: string): Promise<Attachment> {
+  const response = await fetch(uri);
+  const bytes = await response.arrayBuffer();
+  if (bytes.byteLength === 0) throw new ApiError(400, 'The recording is empty. Try again and speak a little longer.');
+  if (bytes.byteLength > MAX_AUDIO_BYTES) {
+    throw new ApiError(413, 'That recording is too long. Keep voice notes under about five minutes.');
+  }
+  return { kind: 'audio', mimeType, data: bytesToBase64(bytes) };
+}
+
+/**
+ * Run `prompt` (and an optional voice note) down the AI ladder and return
+ * the reply's JSON text. The reply must be an object with an `actions` array.
+ */
+export function generateBoardAssistantJson(prompt: string, attachment?: Attachment): Promise<string> {
+  return generateModelJson(prompt, attachment, 'board-assistant');
+}
+
+export { localTimeContext };
 
 function heardNothing(responseText: string) {
   try {
@@ -533,7 +557,11 @@ function validateModelReply(text: string, feature: Feature, attachment?: Attachm
   } catch {
     throw new Error('Invalid JSON');
   }
-  if (feature === 'brain-dump' && attachment?.kind === 'audio') {
+  if (feature === 'board-assistant') {
+    if (!payload || typeof payload !== 'object' || !Array.isArray((payload as { actions?: unknown }).actions)) {
+      throw new Error('Missing actions');
+    }
+  } else if (feature === 'brain-dump' && attachment?.kind === 'audio') {
     if (!payload || typeof payload !== 'object' || !('transcript' in payload) || typeof payload.transcript !== 'string') {
       throw new Error('Missing transcript');
     }

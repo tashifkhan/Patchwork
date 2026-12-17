@@ -14,6 +14,7 @@ import { useBoardDrag, type DragDrop } from '@/components/boards/board-drag';
 import { GlassIconButton } from '@/components/ui/glass-button';
 import { BoardTile } from '@/components/boards/board-tile';
 import { FilterSheet, JIRA_SCOPES } from '@/components/boards/filter-sheet';
+import { ParentPickerSheet } from '@/components/boards/parent-picker-sheet';
 import { PickerSheet } from '@/components/boards/picker-sheet';
 import { useStackBack } from '@/hooks/use-stack-back';
 import { BoardToolbar } from '@/components/boards/board-toolbar';
@@ -35,6 +36,7 @@ import {
   type BoardFilters,
 } from '@/features/boards/model';
 import { useBoardDetail, useBoardSummaries } from '@/features/boards/use-board-detail';
+import { useJiraSubtaskActions } from '@/features/boards/use-jira-subtasks';
 import { haptics } from '@/lib/haptics';
 import { useTabBarContentPadding } from '@/lib/tab-bar';
 import { useSettingsStore } from '@/stores/settings-store';
@@ -53,6 +55,8 @@ const SF_FOR: Record<string, SFSymbol> = {
   'filter-variant': 'line.3.horizontal.decrease',
   'table-column-plus-after': 'rectangle.badge.plus',
   'open-in-new': 'arrow.up.right.square',
+  creation: 'sparkles',
+  microphone: 'mic.fill',
 };
 
 const SIDE = 16;
@@ -88,7 +92,10 @@ export default function BoardScreen() {
   const goBack = useStackBack('/deck');
   const [switcherOpen, setSwitcherOpen] = useState(false);
   const [moving, setMoving] = useState<{ card: BoardCardItem; column: BoardColumnItem } | null>(null);
+  // A card being put under another issue from the Move sheet.
+  const [reparenting, setReparenting] = useState<BoardCardItem | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const subtaskActions = useJiraSubtaskActions(credentials, setErrorMessage);
   const [pulling, setPulling] = useState(false);
   const [filterOpen, setFilterOpen] = useState(false);
   // Filters are kept per board for this visit, so switching boards starts clean.
@@ -166,6 +173,23 @@ export default function BoardScreen() {
       return;
     }
     router.push({ pathname: '/new-card', params: { boardId: parsed.id, ...(columnId ? { stackId: columnId } : {}) } });
+  }
+
+  /** The board assistant: type or, with `voice`, start talking straight away. */
+  function openAssistant(voice = false) {
+    haptics.tap();
+    router.push({ pathname: '/deck/assistant/[ref]', params: { ref, ...(voice ? { voice: '1' } : {}) } });
+  }
+
+  function openSubtask(key: string) {
+    router.push({
+      pathname: '/deck/issue/[key]',
+      params: {
+        key,
+        ...(credentials ? { account: credentials.id } : {}),
+        board: String(parseJiraBoardId(parseBoardRef(ref)?.id ?? '')?.boardId ?? ''),
+      },
+    });
   }
 
   function openCard(column: BoardColumnItem, card: BoardCardItem) {
@@ -350,6 +374,9 @@ export default function BoardScreen() {
         }}
       />
       <Stack.Toolbar placement="right">
+        {source === 'jira' && detail.jira ? (
+          <Stack.Toolbar.Button icon="sparkles" accessibilityLabel="Ask AI about this board" onPress={() => openAssistant()} />
+        ) : null}
         <Stack.Toolbar.Menu icon="ellipsis" accessibilityLabel="Board options">
           {[
             detail.canCreate ? (
@@ -365,6 +392,16 @@ export default function BoardScreen() {
             source === 'deck' && detail.columns.length > 1 ? (
               <Stack.Toolbar.MenuAction key="reorder" icon="arrow.left.arrow.right" onPress={reorderColumns}>
                 Reorder Columns
+              </Stack.Toolbar.MenuAction>
+            ) : null,
+            source === 'jira' && detail.jira ? (
+              <Stack.Toolbar.MenuAction key="ask" icon="sparkles" onPress={() => openAssistant()}>
+                Ask AI
+              </Stack.Toolbar.MenuAction>
+            ) : null,
+            source === 'jira' && detail.jira ? (
+              <Stack.Toolbar.MenuAction key="talk" icon="mic" onPress={() => openAssistant(true)}>
+                Talk to Board
               </Stack.Toolbar.MenuAction>
             ) : null,
             <Stack.Toolbar.MenuAction key="switch" icon="rectangle.2.swap" onPress={() => setSwitcherOpen(true)}>
@@ -412,6 +449,9 @@ export default function BoardScreen() {
           </Text>
         ) : null}
       </Pressable>
+      {source === 'jira' && detail.jira ? (
+        <IconButton icon="creation" label="Ask AI about this board" onPress={() => openAssistant()} />
+      ) : null}
       {detail.canCreate ? (
         <IconButton
           icon="plus"
@@ -502,6 +542,7 @@ export default function BoardScreen() {
               void detail.refetch().finally(() => setPulling(false));
             }}
             onOpenCard={(card) => openCard(column, card)}
+            onOpenSubtask={source === 'jira' ? openSubtask : undefined}
             onMoveCard={(card) => setMoving({ card, column })}
             onCreate={(cardTitle) => detail.createCard(column.id, cardTitle)}
             onCreateDetailed={() => openNewItem(column.id)}
@@ -604,8 +645,37 @@ export default function BoardScreen() {
                 },
               ]
             : []),
+          // Jira: put the issue under another one, as a sub-task.
+          ...(source === 'jira' && moving && !moving.card.subtasks?.length
+            ? [
+                {
+                  key: 'parent',
+                  label: 'Under another issue…',
+                  subtitle: 'Make it a sub-task',
+                  icon: 'file-tree-outline' as const,
+                  onPress: () => {
+                    const card = moving.card;
+                    setMoving(null);
+                    setReparenting(card);
+                  },
+                },
+              ]
+            : []),
         ]}
         onClose={() => setMoving(null)}
+      />
+
+      <ParentPickerSheet
+        visible={reparenting != null}
+        credentials={credentials}
+        issueKey={reparenting?.id ?? ''}
+        projectKey={detail.jira?.board.projectKey}
+        onPick={(parent) => {
+          const card = reparenting;
+          setReparenting(null);
+          if (card) subtaskActions.moveUnder.mutate({ key: card.id, parentKey: parent.key });
+        }}
+        onClose={() => setReparenting(null)}
       />
 
       <NativeAlert

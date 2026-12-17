@@ -34,6 +34,7 @@ export function BoardColumn({
   bottomInset,
   onRefresh,
   onOpenCard,
+  onOpenSubtask,
   onMoveCard,
   onCreate,
   onCreateDetailed,
@@ -53,6 +54,8 @@ export function BoardColumn({
   bottomInset: number;
   onRefresh: () => void;
   onOpenCard: (card: BoardCardItem) => void;
+  /** Tap a Jira sub-task in a card's expanded list. */
+  onOpenSubtask?: (key: string) => void;
   onMoveCard: (card: BoardCardItem) => void;
   onCreate: (title: string) => Promise<void>;
   /** Open the full create form for this column (type, description, due date…). */
@@ -196,6 +199,7 @@ export function BoardColumn({
               lifted={card.id === draggedId}
               imageHeaders={imageHeaders}
               onOpen={onOpenCard}
+              onOpenSubtask={onOpenSubtask}
               onLayout={(y, height) => {
                 handle?.onCardLayout(card.id, y, height);
                 setCardFrames((current) =>
@@ -211,6 +215,7 @@ export function BoardColumn({
               card={card}
               imageHeaders={imageHeaders}
               onPress={() => onOpenCard(card)}
+              onOpenSubtask={onOpenSubtask}
               onLongPress={() => {
                 haptics.impact('medium');
                 onMoveCard(card);
@@ -389,6 +394,7 @@ const DraggableCard = memo(function DraggableCard({
   lifted,
   imageHeaders,
   onOpen,
+  onOpenSubtask,
   onLayout,
 }: {
   card: BoardCardItem;
@@ -398,6 +404,7 @@ const DraggableCard = memo(function DraggableCard({
   lifted: boolean;
   imageHeaders?: Record<string, string>;
   onOpen: (card: BoardCardItem) => void;
+  onOpenSubtask?: (key: string) => void;
   onLayout: (y: number, height: number) => void;
 }) {
   const { cardGesture } = drag;
@@ -408,7 +415,7 @@ const DraggableCard = memo(function DraggableCard({
         collapsable={false}
         onLayout={(event) => onLayout(event.nativeEvent.layout.y, event.nativeEvent.layout.height)}
         style={{ opacity: lifted ? 0.3 : 1 }}>
-        <BoardCard card={card} imageHeaders={imageHeaders} onPress={() => onOpen(card)} />
+        <BoardCard card={card} imageHeaders={imageHeaders} onPress={() => onOpen(card)} onOpenSubtask={onOpenSubtask} />
       </View>
     </GestureDetector>
   );
