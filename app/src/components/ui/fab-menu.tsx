@@ -16,11 +16,13 @@ import Animated, {
 } from 'react-native-reanimated';
 
 import { useTheme } from '@/components/theme/context';
+import { ExpressiveShape } from '@/components/ui/expressive-shape';
+import type { ExpressiveShapeName } from '@/components/ui/expressive-shape-types';
 import { usePredictiveBack } from '@/hooks/use-predictive-back';
 import { haptics } from '@/lib/haptics';
 import { PAISA } from '@/lib/motion';
 import { useTabBarFabOffset } from '@/lib/tab-bar';
-import { withAlpha } from '@/lib/theme';
+import { mixHex, withAlpha } from '@/lib/theme';
 import { Text, View } from '@/tw';
 
 type IconName = ComponentProps<typeof MaterialCommunityIcons>['name'];
@@ -61,21 +63,41 @@ function riseFromFab(delay: number) {
  * closes it.
  *
  * `items` read top to bottom, so the last one sits next to the FAB.
+ *
+ * With a `shape` the FAB is an expressive shape (a cookie, say) that turns a
+ * notch as it opens, and any `icon` other than the plus fades into an ×.
  */
 export function FabMenu({
   items,
   accessibilityLabel = 'Create',
   bottom: bottomOverride,
+  icon = 'plus',
+  shape,
+  tone = 'primary',
+  onLongPress,
 }: {
   items: FabMenuItem[];
   accessibilityLabel?: string;
   bottom?: number;
+  icon?: IconName;
+  shape?: ExpressiveShapeName;
+  /** `tertiary` sets the FAB apart from the screen's primary actions, as the AI button does. */
+  tone?: 'primary' | 'tertiary';
+  /** A shortcut past the menu, e.g. straight to voice. */
+  onLongPress?: () => void;
 }) {
-  const { colors } = useTheme();
+  const { colors, scheme } = useTheme();
   const tabBarBottom = useTabBarFabOffset();
   const bottom = bottomOverride ?? tabBarBottom;
   const [open, setOpen] = useState(false);
   const progress = useSharedValue(0);
+  const dark = scheme === 'dark';
+  const restFill =
+    tone === 'tertiary' ? mixHex(colors.yellow, '#FFFFFF', dark ? 0.5 : 0.72) : colors.primaryContainer;
+  const restInk = tone === 'tertiary' ? mixHex(colors.yellow, '#000000', 0.8) : colors.onPrimaryContainer;
+  const openFill = tone === 'tertiary' ? mixHex(colors.yellow, '#FFFFFF', dark ? 0.78 : 0.86) : colors.accent;
+  const openInk = tone === 'tertiary' ? restInk : colors.onAccent;
+  const plus = icon === 'plus';
 
   useEffect(() => {
     progress.set(withSpring(open ? 1 : 0, { ...PAISA.expand, ...REDUCE }));
@@ -107,12 +129,22 @@ export function FabMenu({
   }));
   const scrimStyle = useAnimatedStyle(() => ({ opacity: 1 - 0.6 * back.value }));
 
-  const toggleStyle = useAnimatedStyle(() => ({
-    borderRadius: interpolate(progress.value - 0.4 * back.value, [0, 1], [16, FAB / 2], 'clamp'),
-    backgroundColor: interpolateColor(progress.value - 0.4 * back.value, [0, 1], [colors.primaryContainer, colors.accent]),
+  const toggleStyle = useAnimatedStyle(() =>
+    shape
+      ? {}
+      : {
+          borderRadius: interpolate(progress.value - 0.4 * back.value, [0, 1], [16, FAB / 2], 'clamp'),
+          backgroundColor: interpolateColor(progress.value - 0.4 * back.value, [0, 1], [restFill, openFill]),
+        }
+  );
+  // A 9-sided cookie looks the same every 40 degrees, so a 40 degree turn
+  // reads as a spin that lands back on its own outline.
+  const shapeStyle = useAnimatedStyle(() => ({
+    transform: [{ rotate: `${Math.max(0, progress.value - 0.4 * back.value) * 40}deg` }],
   }));
+  const shapeOpen = useAnimatedStyle(() => ({ opacity: progress.value }));
   const iconStyle = useAnimatedStyle(() => ({
-    transform: [{ rotate: `${Math.max(0, progress.value - 0.4 * back.value) * 135}deg` }],
+    transform: [{ rotate: `${Math.max(0, progress.value - 0.4 * back.value) * (plus ? 135 : 90)}deg` }],
   }));
   const plusInk = useAnimatedStyle(() => ({ opacity: 1 - progress.value }));
   const closeInk = useAnimatedStyle(() => ({ opacity: progress.value }));
@@ -120,6 +152,12 @@ export function FabMenu({
   function toggle() {
     haptics.impact(open ? 'light' : 'medium');
     setOpen((v) => !v);
+  }
+
+  function longPress() {
+    if (!onLongPress || open) return;
+    haptics.impact('heavy');
+    onLongPress();
   }
 
   function pick(item: FabMenuItem) {
@@ -165,8 +203,10 @@ export function FabMenu({
 
         <Pressable
           onPress={toggle}
+          onLongPress={onLongPress ? longPress : undefined}
           accessibilityRole="button"
           accessibilityLabel={open ? 'Close menu' : accessibilityLabel}
+          accessibilityHint={onLongPress && !open ? 'Long press to start talking' : undefined}
           accessibilityState={{ expanded: open }}
           hitSlop={4}>
           <Animated.View
@@ -176,18 +216,26 @@ export function FabMenu({
                 height: FAB,
                 alignItems: 'center',
                 justifyContent: 'center',
-                overflow: 'hidden',
-                elevation: 6,
-                boxShadow: `0 6px 18px ${withAlpha(colors.accent, 0.3)}`,
               },
+              shape
+                ? null
+                : { overflow: 'hidden', elevation: 6, boxShadow: `0 6px 18px ${withAlpha(colors.accent, 0.3)}` },
               toggleStyle,
             ]}>
+            {shape ? (
+              <Animated.View style={[StyleSheet.absoluteFill, shapeStyle]} pointerEvents="none">
+                <ExpressiveShape shape={shape} size={FAB} color={restFill} />
+                <Animated.View style={[StyleSheet.absoluteFill, shapeOpen]}>
+                  <ExpressiveShape shape={shape} size={FAB} color={openFill} />
+                </Animated.View>
+              </Animated.View>
+            ) : null}
             <Animated.View style={[{ width: 28, height: 28 }, iconStyle]}>
               <Animated.View style={[StyleSheet.absoluteFill, plusInk]}>
-                <MaterialCommunityIcons name="plus" size={28} color={colors.onPrimaryContainer} />
+                <MaterialCommunityIcons name={icon} size={plus ? 28 : 26} color={restInk} />
               </Animated.View>
               <Animated.View style={[StyleSheet.absoluteFill, closeInk]}>
-                <MaterialCommunityIcons name="plus" size={28} color={colors.onAccent} />
+                <MaterialCommunityIcons name={plus ? 'plus' : 'close'} size={28} color={openInk} />
               </Animated.View>
             </Animated.View>
           </Animated.View>

@@ -6,6 +6,7 @@ import Animated, { useAnimatedStyle, withTiming } from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { create } from 'zustand';
 
+import { BoardAskAccessory } from '@/components/boards/board-ask-accessory';
 import { FloatingTabBar, type FloatingTabBarProps } from '@/components/floating-tab-bar';
 import { Frost, FrostTarget, FrostTargetProvider } from '@/components/ui/frost';
 import { NavigationRail } from '@/components/navigation-rail';
@@ -13,6 +14,7 @@ import { useTheme } from '@/components/theme/context';
 import { useAdaptiveLayout } from '@/hooks/use-adaptive-layout';
 import { haptics } from '@/lib/haptics';
 import { useFloatingTabBar } from '@/lib/tab-bar';
+import { useBoardAccessoryStore } from '@/stores/board-accessory-store';
 import { useSettingsStore } from '@/stores/settings-store';
 import { useTabBarChromeStore } from '@/stores/tab-bar-chrome-store';
 
@@ -76,12 +78,18 @@ function MaterialNativeTabs() {
   const boardsTab = useSettingsStore((s) => s.boardsTab);
   const searchTab = useSettingsStore((s) => s.searchTab);
   const hidden = (name: string) => (name === 'deck' && !boardsTab) || (name === 'search' && !searchTab);
+  const askTarget = useBoardAccessoryStore((s) => s.target);
 
   if (Platform.OS === 'ios') {
     // The system tab bar: Liquid Glass on iOS 26+, with the app accent as the
     // only tint. A custom background or blur here would turn the glass off.
     return (
       <NativeTabs minimizeBehavior="onScrollDown" sidebarAdaptable tintColor={colors.accent}>
+        {askTarget ? (
+          <NativeTabs.BottomAccessory>
+            <BoardAskAccessory target={askTarget} />
+          </NativeTabs.BottomAccessory>
+        ) : null}
         {NATIVE_TABS.map((tab) => (
           <NativeTabs.Trigger
             key={tab.name}

@@ -1,7 +1,7 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { Stack, router, useLocalSearchParams } from 'expo-router';
+import { Stack, router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Platform, Pressable, useWindowDimensions, type FlatList, type View as RNView } from 'react-native';
 import { LegacyFlatList } from 'react-native-gesture-handler';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -20,6 +20,7 @@ import { useStackBack } from '@/hooks/use-stack-back';
 import { BoardToolbar } from '@/components/boards/board-toolbar';
 import { useTheme } from '@/components/theme/context';
 import { EmptyState } from '@/components/ui/empty-state';
+import { FabMenu } from '@/components/ui/fab-menu';
 import { MenuView } from '@/components/ui/menu';
 import { LoadingState } from '@/components/ui/loading';
 import { NativeAlert } from '@/components/ui/native-alert';
@@ -40,6 +41,7 @@ import { useBoardDetail, useBoardSummaries } from '@/features/boards/use-board-d
 import { useJiraSubtaskActions } from '@/features/boards/use-jira-subtasks';
 import { haptics } from '@/lib/haptics';
 import { useTabBarContentPadding } from '@/lib/tab-bar';
+import { BOTTOM_ACCESSORY, useBoardAccessoryStore } from '@/stores/board-accessory-store';
 import { useSettingsStore } from '@/stores/settings-store';
 import { Text, View } from '@/tw';
 
@@ -79,7 +81,10 @@ export default function BoardScreen() {
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
-  const bottomInset = useTabBarContentPadding(16);
+  const contentPadding = useTabBarContentPadding(16);
+  // iOS: the glass tab bar floats over the board and the bottom inset
+  // already counts it, so each column's Create row has to clear it.
+  const bottomInset = IOS ? insets.bottom + 8 : contentPadding;
   const detail = useBoardDetail(ref);
   const summaries = useBoardSummaries();
   const markViewed = useSettingsStore((s) => s.markBoardViewed);
@@ -315,6 +320,17 @@ export default function BoardScreen() {
   }
 
   const title = detail.summary?.title ?? (detail.isLoading ? '' : 'Board');
+  // iOS 26+: while this Jira board has focus, the tab bar shows an "Ask about
+  // this board" accessory, so the toolbar keeps only the menu.
+  const askTarget = BOTTOM_ACCESSORY && source === 'jira' && detail.jira != null && title ? title : null;
+  const setAccessory = useBoardAccessoryStore((s) => s.setTarget);
+  useFocusEffect(
+    useCallback(() => {
+      if (!askTarget) return;
+      setAccessory({ ref, title: askTarget });
+      return () => setAccessory(null);
+    }, [askTarget, ref, setAccessory])
+  );
   const scopeLabel = source === 'jira' ? JIRA_SCOPES.find((option) => option.value === jiraScope)?.title : undefined;
   // What is on screen: the sprint (with time left) or the backlog, then whose issues.
   const sliceLabel = detail.jira?.sprint
@@ -383,7 +399,7 @@ export default function BoardScreen() {
         }}
       />
       <Stack.Toolbar placement="right">
-        {source === 'jira' && detail.jira ? (
+        {source === 'jira' && detail.jira && !BOTTOM_ACCESSORY ? (
           <Stack.Toolbar.Button icon="sparkles" accessibilityLabel="Ask AI about this board" onPress={() => openAssistant()} />
         ) : null}
         <Stack.Toolbar.Menu icon="ellipsis" accessibilityLabel="Board options">
@@ -430,8 +446,10 @@ export default function BoardScreen() {
   // Android top bar (M3 Expressive small app bar): back, the board name as the
   // switcher, one highlighted action (the assistant) and an overflow menu.
   // Creating lives in the menu and in each column's Create row, so the title keeps the room.
+  // Jira boards put New issue and Talk in the AI FAB menu instead.
+  const aiFab = source === 'jira' && detail.jira != null;
   const overflow = [
-    ...(detail.canCreate
+    ...(detail.canCreate && !aiFab
       ? [
           {
             id: 'new',
@@ -439,9 +457,6 @@ export default function BoardScreen() {
             image: require('../../../../../assets/symbols/add.xml'),
           },
         ]
-      : []),
-    ...(source === 'jira' && detail.jira
-      ? [{ id: 'talk', title: 'Talk to board', image: require('../../../../../assets/symbols/mic.xml') }]
       : []),
     ...(source === 'deck' ? [{ id: 'add-column', title: 'Add column', image: require('../../../../../assets/symbols/add.xml') }] : []),
     ...(source === 'deck' && detail.columns.length > 1
@@ -479,16 +494,12 @@ export default function BoardScreen() {
           </Text>
         ) : null}
       </Pressable>
-      {source === 'jira' && detail.jira ? (
-        <IconButton icon="creation" label="Ask AI about this board" tonal onPress={() => openAssistant()} />
-      ) : null}
       {overflow.length ? (
         <MenuView
           actions={overflow}
           onPressAction={({ nativeEvent }) => {
             const id = nativeEvent.event;
             if (id === 'new') openNewItem();
-            else if (id === 'talk') openAssistant(true);
             else if (id === 'add-column') addColumn();
             else if (id === 'reorder') reorderColumns();
             else if (id === 'jira') openInJira();
@@ -615,6 +626,22 @@ export default function BoardScreen() {
           {body}
           {drag.overlay}
         </View>
+        {!IOS && aiFab ? (
+          <FabMenu
+            icon="creation"
+            shape="cookie9"
+            tone="tertiary"
+            accessibilityLabel="Ask AI about this board"
+            onLongPress={() => openAssistant(true)}
+            items={[
+              ...(detail.canCreate
+                ? [{ key: 'new', label: 'New issue', icon: 'plus' as const, sf: 'plus' as const, onPress: () => openNewItem() }]
+                : []),
+              { key: 'talk', label: 'Talk to board', icon: 'microphone' as const, sf: 'mic' as const, onPress: () => openAssistant(true) },
+              { key: 'ask', label: 'Ask AI', icon: 'creation' as const, sf: 'sparkles' as const, onPress: () => openAssistant() },
+            ]}
+          />
+        ) : null}
       </View>
 
       <PickerSheet
@@ -729,13 +756,10 @@ function IconButton({
   icon,
   label,
   badge = 0,
-  tonal = false,
   onPress,
 }: {
   icon: React.ComponentProps<typeof MaterialCommunityIcons>['name'];
   label: string;
-  /** Android: a filled tonal container, for the bar's one highlighted action. */
-  tonal?: boolean;
   /** Small count in the corner, e.g. active filters. */
   badge?: number;
   onPress: () => void;
@@ -769,12 +793,12 @@ function IconButton({
         borderRadius: pressed ? 14 : 24,
         alignItems: 'center',
         justifyContent: 'center',
-        backgroundColor: tonal ? colors.selectionBg : pressed ? colors.bg2 : 'transparent',
+        backgroundColor: pressed ? colors.bg2 : 'transparent',
       })}>
       <MaterialCommunityIcons
         name={icon}
-        size={tonal ? 22 : 24}
-        color={tonal ? colors.onSelectionBg : badge > 0 ? colors.accent : colors.text}
+        size={24}
+        color={badge > 0 ? colors.accent : colors.text}
       />
       {badge > 0 ? (
         <View
