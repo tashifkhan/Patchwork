@@ -1,6 +1,5 @@
 package expo.modules.patchworkback
 
-import android.app.Activity
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
@@ -17,13 +16,14 @@ import java.lang.ref.WeakReference
  *
  * ReactActivity registers an OnBackPressedCallback that is always enabled, so
  * Android believes the app wants every back gesture. The system then never
- * plays its back-to-home or cross-activity preview, and the app never sees
- * gesture progress. This module swaps that callback for one JS controls:
+ * plays its back-to-home preview, and the app never sees gesture progress.
+ * This module swaps that callback for one JS controls:
  *
  * - Disabled when JS has nothing to go back to. The system owns the gesture
  *   and shows the back-to-home preview.
- * - Enabled otherwise. It streams start/progress/cancel to JS for an in-app
- *   preview and, on release, hands the press to React Native as before, so
+ * - Enabled otherwise. When JS says the press will pop a screen, the gesture
+ *   drives a [StackPreview]: the top screen shrinks away from the screen
+ *   underneath. On release the press goes to React Native as before, so
  *   BackHandler listeners and React Navigation run unchanged.
  *
  * A press no JS listener takes ends in BackHandler.exitApp. The JS side routes
@@ -35,31 +35,33 @@ class PatchworkBackModule : Module() {
   private val main = Handler(Looper.getMainLooper())
   private var installedOn: WeakReference<ReactActivity>? = null
   private var callback: InterceptCallback? = null
+  private var snapshots: StackSnapshots? = null
+
   /** What JS last asked for. */
   private var wanted = false
+  /** Whether the next press pops a stack screen, so the gesture should preview it. */
+  private var previewPop = false
 
   override fun definition() = ModuleDefinition {
     Name("PatchworkBack")
 
-    Events("onBackStart", "onBackProgress", "onBackCancel", "onBackCommit")
-
     OnCreate { main.post { install() } }
     OnActivityEntersForeground { main.post { install() } }
-    OnDestroy {
-      main.post {
-        callback?.remove()
-        callback = null
-        installedOn = null
-      }
-    }
+    OnDestroy { main.post { uninstall() } }
 
-    /** Whether the app handles back right now. */
-    Function("setIntercept") { enabled: Boolean ->
+    /** Whether the app handles back right now, and whether that back pops a screen. */
+    Function("setIntercept") { enabled: Boolean, previewNavigation: Boolean ->
       main.post {
         wanted = enabled
+        previewPop = enabled && previewNavigation
         install()
         callback?.isEnabled = enabled
       }
+    }
+
+    /** JS rendered a new route; a preview waiting on its pop can show the screen. */
+    Function("screenSettled") {
+      main.post { callback?.preview?.settled() }
     }
 
     /** Run the platform's default back (finish, or move the task to the background). */
@@ -74,8 +76,7 @@ class PatchworkBackModule : Module() {
   private fun install() {
     val activity = appContext.currentActivity as? ReactActivity ?: return
     if (installedOn?.get() === activity && callback != null) return
-    callback?.remove()
-    callback = null
+    uninstall()
     // Remove React Native's always-on callback. If its field ever moves, stop
     // here and leave the stock behaviour in place.
     val reactCallback = findReactCallback(activity) ?: run {
@@ -88,7 +89,22 @@ class PatchworkBackModule : Module() {
     (activity as ComponentActivity).onBackPressedDispatcher.addCallback(activity, ours)
     callback = ours
     installedOn = WeakReference(activity)
+    snapshots = StackSnapshots(activity).also { store ->
+      store.onChildAdded = { stack, child -> callback?.preview?.onChildAdded(stack, child) }
+      store.attach()
+    }
     Log.i(TAG, "Predictive back installed (intercept=$wanted)")
+  }
+
+  private fun uninstall() {
+    callback?.let {
+      it.preview?.finishNow()
+      it.remove()
+    }
+    callback = null
+    snapshots?.detach()
+    snapshots = null
+    installedOn = null
   }
 
   /** Matched by type, so it survives R8 renaming the field in release builds. */
@@ -120,34 +136,65 @@ class PatchworkBackModule : Module() {
 
   private inner class InterceptCallback(activity: ReactActivity) : OnBackPressedCallback(false) {
     private val activityRef = WeakReference(activity)
+    var preview: StackPreview? = null
+      private set
+    /** A released preview is fading out; the press has not reached JS yet. */
+    private var committing = false
 
     override fun handleOnBackStarted(backEvent: BackEventCompat) {
-      sendEvent("onBackStart", gesture(backEvent))
+      if (committing) return
+      preview?.finishNow()
+      preview = null
+      val activity = activityRef.get() ?: return
+      val store = snapshots ?: return
+      if (!previewPop) return
+      preview = StackPreview.start(
+        activity.window.decorView,
+        store,
+        fromLeftEdge = backEvent.swipeEdge != BackEventCompat.EDGE_RIGHT,
+        touchY = backEvent.touchY,
+      )
+      preview?.update(backEvent.progress, backEvent.touchY)
     }
 
     override fun handleOnBackProgressed(backEvent: BackEventCompat) {
-      sendEvent("onBackProgress", gesture(backEvent))
+      if (committing) return
+      preview?.update(backEvent.progress, backEvent.touchY)
     }
 
     override fun handleOnBackCancelled() {
-      sendEvent("onBackCancel", emptyMap<String, Any>())
+      if (committing) return
+      val current = preview ?: return
+      current.cancel { if (preview === current) preview = null }
+    }
+
+    override fun handleOnBackPressed() {
+      // A second press while the first is still fading out would pop twice.
+      if (committing) return
+      val current = preview
+      if (current == null) {
+        dispatchToReact()
+        return
+      }
+      committing = true
+      current.commit(
+        dispatch = {
+          committing = false
+          dispatchToReact()
+        },
+        done = { if (preview === current) preview = null },
+      )
     }
 
     @Suppress("DEPRECATION")
-    override fun handleOnBackPressed() {
+    private fun dispatchToReact() {
       val activity = activityRef.get() ?: return
-      sendEvent("onBackCommit", emptyMap<String, Any>())
       // ReactActivity.onBackPressed emits hardwareBackPress to JS. With no
       // React context loaded (a dev reload) it falls through to the
       // dispatcher instead, so keep this callback off or it would recurse.
       withCallbackOff { activity.onBackPressed() }
     }
   }
-
-  private fun gesture(event: BackEventCompat) = mapOf(
-    "edge" to if (event.swipeEdge == BackEventCompat.EDGE_RIGHT) "right" else "left",
-    "progress" to event.progress.toDouble(),
-  )
 
   private companion object {
     const val TAG = "PatchworkBack"

@@ -1,6 +1,6 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { usePathname, useRouter, type Href } from 'expo-router';
-import type { ReactNode } from 'react';
+import { useIsFocused, usePathname, useRouter, type Href } from 'expo-router';
+import { useState, type ReactNode } from 'react';
 import { Pressable, View, type ColorValue } from 'react-native';
 
 import { useTheme } from '@/components/theme/context';
@@ -29,7 +29,14 @@ export function HeaderBackButtonLeft({
   backgroundColor?: ColorValue;
 }): ReactNode {
   const router = useRouter();
-  const pathname = usePathname();
+  // usePathname is the focused route, not this screen's. Once another screen
+  // is pushed on top it would turn this header's fallback arrow on, and the
+  // covered screen would repaint (and the back preview would capture it) with
+  // an arrow it never had. Keep the last path seen while focused.
+  const focused = useIsFocused();
+  const currentPath = usePathname();
+  const [pathname, setPathname] = useState(currentPath);
+  if (focused && pathname !== currentPath) setPathname(currentPath);
   const { colors } = useTheme();
 
   const { twoPane } = useAdaptiveLayout();

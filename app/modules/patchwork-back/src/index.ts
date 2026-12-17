@@ -1,20 +1,10 @@
 import { requireOptionalNativeModule } from 'expo';
-import type { EventSubscription } from 'expo-modules-core';
 import { BackHandler, Platform } from 'react-native';
 
-export type BackEdge = 'left' | 'right';
-
-export interface BackGestureEvent {
-  edge: BackEdge;
-  /** 0 at the start of the swipe, 1 at full travel. */
-  progress: number;
-}
-
 type NativeModule = {
-  setIntercept(enabled: boolean): void;
+  setIntercept(enabled: boolean, previewNavigation: boolean): void;
   systemBack(): void;
-  addListener(event: 'onBackStart' | 'onBackProgress', listener: (e: BackGestureEvent) => void): EventSubscription;
-  addListener(event: 'onBackCancel' | 'onBackCommit', listener: () => void): EventSubscription;
+  screenSettled(): void;
 };
 
 // Optional so a dev client built before this module existed keeps running
@@ -31,25 +21,20 @@ if (native) {
   (BackHandler as { exitApp: () => void }).exitApp = () => native.systemBack();
 }
 
-/** Tell Android whether the app consumes back right now. False hands it to the system. */
-export function setBackIntercept(enabled: boolean) {
-  native?.setIntercept(enabled);
+/**
+ * Tell Android whether the app consumes back right now; false hands it to the
+ * system, which plays back-to-home. `previewNavigation` says the press will
+ * pop a stack screen, so the gesture previews the screen underneath.
+ */
+export function setBackIntercept(enabled: boolean, previewNavigation: boolean) {
+  native?.setIntercept(enabled, previewNavigation);
 }
 
-export function addBackGestureListener(listeners: {
-  onStart?: (event: BackGestureEvent) => void;
-  onProgress?: (event: BackGestureEvent) => void;
-  onCancel?: () => void;
-  onCommit?: () => void;
-}): () => void {
-  if (!native) return () => {};
-  const subscriptions = [
-    listeners.onStart && native.addListener('onBackStart', listeners.onStart),
-    listeners.onProgress && native.addListener('onBackProgress', listeners.onProgress),
-    listeners.onCancel && native.addListener('onBackCancel', listeners.onCancel),
-    listeners.onCommit && native.addListener('onBackCommit', listeners.onCommit),
-  ];
-  return () => {
-    for (const subscription of subscriptions) subscription?.remove();
-  };
+/**
+ * Tell native that JS has rendered the current route. After a previewed pop
+ * the revealed screen stays hidden until then, so its header never shows the
+ * route it came from.
+ */
+export function notifyScreenSettled() {
+  native?.screenSettled();
 }

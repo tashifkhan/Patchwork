@@ -17,4 +17,6 @@ dependencies {
   // OnBackPressedCallback with BackEventCompat progress (predictive back).
   implementation 'androidx.activity:activity-ktx:1.11.0'
   implementation 'com.facebook.react:react-android'
+  // ScreenStack and Screen, to preview the screen a pop returns to.
+  implementation project(':react-native-screens')
 }

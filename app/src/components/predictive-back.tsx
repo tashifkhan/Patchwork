@@ -1,27 +1,22 @@
-import { useCanGoBack } from 'expo-router';
+import { useCanGoBack, usePathname } from 'expo-router';
 import { useEffect, useSyncExternalStore, type ReactNode } from 'react';
-import { BackHandler, Platform, StyleSheet, useWindowDimensions } from 'react-native';
-import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
+import { BackHandler, Platform } from 'react-native';
 
-import { useTheme } from '@/components/theme/context';
-import {
-  addBackGestureListener,
-  predictiveBackAvailable,
-  setBackIntercept,
-} from '../../modules/patchwork-back/src';
+import { notifyScreenSettled, predictiveBackAvailable, setBackIntercept } from '../../modules/patchwork-back/src';
 
 /*
  * Android predictive back.
  *
  * When nothing in the app would handle back, Patchwork tells Android so and
- * the system plays its own back-to-home preview. Otherwise the native module
- * streams the swipe here and the whole app shrinks toward the swipe, following
- * the Material 3 full-screen predictive back spec (90% scale, a width/20 - 8dp
- * shift, rounded corners). Releasing pops the screen; pulling back cancels.
+ * the system plays its own back-to-home preview. When back pops a screen, the
+ * native module (modules/patchwork-back) previews it: the screen shrinks
+ * toward the swipe and the screen underneath shows behind it. Releasing pops;
+ * pulling back cancels.
  *
  * Any screen that handles back itself (an inline editor, a search field) has
  * to register with `registerBackHandler`, or Android takes the gesture and
- * leaves the app.
+ * leaves the app. Those presses get no preview, since they close something
+ * inside the screen rather than the screen.
  */
 
 let handlerCount = 0;
@@ -48,68 +43,33 @@ export function registerBackHandler(handler: () => boolean): () => void {
   };
 }
 
-const MAX_SCALE_LOSS = 0.1;
-const MAX_RADIUS = 28;
-const SETTLE = { duration: 220, easing: Easing.out(Easing.cubic) };
-
 export function PredictiveBackRoot({ children }: { children: ReactNode }) {
   if (Platform.OS !== 'android' || !predictiveBackAvailable) return <>{children}</>;
   return <AndroidPredictiveBack>{children}</AndroidPredictiveBack>;
 }
 
 function AndroidPredictiveBack({ children }: { children: ReactNode }) {
-  const { colors } = useTheme();
-  const { width } = useWindowDimensions();
   const canGoBack = useCanGoBack();
   const screenHandlers = useSyncExternalStore(subscribe, snapshot);
   const intercept = canGoBack || screenHandlers > 0;
-  // A screen handler closes something inside the screen, so the screen itself
-  // should not preview leaving.
   const previewNavigation = canGoBack && screenHandlers === 0;
 
-  const progress = useSharedValue(0);
-  const direction = useSharedValue(1);
-  const shift = Math.max(width / 20 - 8, 0);
-
   useEffect(() => {
-    setBackIntercept(intercept);
-  }, [intercept]);
+    setBackIntercept(intercept, previewNavigation);
+  }, [intercept, previewNavigation]);
 
-  useEffect(() => addBackGestureListener({
-    onStart: (event) => {
-      direction.value = event.edge === 'left' ? 1 : -1;
-      progress.value = previewNavigation ? event.progress : 0;
-    },
-    onProgress: (event) => {
-      if (previewNavigation) progress.value = event.progress;
-    },
-    onCancel: () => {
-      progress.value = withTiming(0, SETTLE);
-    },
-    onCommit: () => {
-      progress.value = withTiming(0, SETTLE);
-    },
-  }), [direction, previewNavigation, progress]);
-
-  const style = useAnimatedStyle(() => {
-    const p = progress.value;
-    return {
-      borderRadius: MAX_RADIUS * Math.min(p * 4, 1),
-      transform: [
-        { translateX: direction.value * shift * p },
-        { scale: 1 - MAX_SCALE_LOSS * p },
-      ],
+  // Two frames: one for React to commit the new route, one for it to paint.
+  const pathname = usePathname();
+  useEffect(() => {
+    let second = 0;
+    const first = requestAnimationFrame(() => {
+      second = requestAnimationFrame(notifyScreenSettled);
+    });
+    return () => {
+      cancelAnimationFrame(first);
+      cancelAnimationFrame(second);
     };
-  });
+  }, [pathname]);
 
-  return (
-    <Animated.View style={[styles.fill, { backgroundColor: colors.bg3 }]}>
-      <Animated.View style={[styles.fill, styles.clip, style]}>{children}</Animated.View>
-    </Animated.View>
-  );
+  return <>{children}</>;
 }
-
-const styles = StyleSheet.create({
-  fill: { flex: 1 },
-  clip: { overflow: 'hidden' },
-});

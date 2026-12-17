@@ -2,6 +2,12 @@
 
 All notable changes to Patchwork. Versions follow semver, and each section is the source for that tag's GitHub release body.
 
+## [1.18.1] - 2026-12-18
+
+### Fixed
+
+- On Android 14 and later, swipe back from Look and feel to preview Settings behind it. Drag back to the edge to cancel, or release to return to Settings.
+
 ## [1.18.0] - 2026-12-15
 
 ### Added
