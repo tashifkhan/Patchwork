@@ -446,19 +446,10 @@ export default function BoardScreen() {
   // Android top bar (M3 Expressive small app bar): back, the board name as the
   // switcher, one highlighted action (the assistant) and an overflow menu.
   // Creating lives in the menu and in each column's Create row, so the title keeps the room.
-  // Jira boards put New issue and Talk in the AI FAB menu instead.
+  // The + FAB carries New card / New issue (and Talk and Ask AI on Jira), so
+  // the overflow keeps only board housekeeping.
   const aiFab = source === 'jira' && detail.jira != null;
   const overflow = [
-    ...(detail.canCreate && !aiFab
-      ? [
-          {
-            id: 'new',
-            title: source === 'jira' ? 'New issue' : 'New card',
-            image: require('../../../../../assets/symbols/add.xml'),
-          },
-        ]
-      : []),
-    ...(source === 'deck' ? [{ id: 'add-column', title: 'Add column', image: require('../../../../../assets/symbols/add.xml') }] : []),
     ...(source === 'deck' && detail.columns.length > 1
       ? [{ id: 'reorder', title: 'Reorder columns', image: require('../../../../../assets/symbols/swap_horiz.xml') }]
       : []),
@@ -626,19 +617,35 @@ export default function BoardScreen() {
           {body}
           {drag.overlay}
         </View>
-        {!IOS && aiFab ? (
+        {!IOS && (detail.canCreate || aiFab) ? (
+          // Same + as Tasks: what adds to this board, the item nearest the button.
           <FabMenu
-            icon="creation"
-            shape="cookie9"
-            tone="tertiary"
-            accessibilityLabel="Ask AI about this board"
-            onLongPress={() => openAssistant(true)}
+            shape="setting"
+            icon={aiFab ? 'hexagon-multiple-outline' : undefined}
+            tone={aiFab ? 'tertiary' : undefined}
+            accessibilityLabel={aiFab ? 'Ask AI or add to this board' : 'Add to this board'}
+            onLongPress={aiFab ? () => openAssistant(true) : detail.canCreate ? () => openNewItem() : undefined}
             items={[
-              ...(detail.canCreate
-                ? [{ key: 'new', label: 'New issue', icon: 'plus' as const, sf: 'plus' as const, onPress: () => openNewItem() }]
+              ...(aiFab
+                ? [
+                    { key: 'ask', label: 'Ask AI', icon: 'creation' as const, sf: 'sparkles' as const, onPress: () => openAssistant() },
+                    { key: 'talk', label: 'Talk to board', icon: 'microphone' as const, sf: 'mic' as const, onPress: () => openAssistant(true) },
+                  ]
                 : []),
-              { key: 'talk', label: 'Talk to board', icon: 'microphone' as const, sf: 'mic' as const, onPress: () => openAssistant(true) },
-              { key: 'ask', label: 'Ask AI', icon: 'creation' as const, sf: 'sparkles' as const, onPress: () => openAssistant() },
+              ...(source === 'deck'
+                ? [{ key: 'column', label: 'Add column', icon: 'view-column-outline' as const, sf: 'rectangle.badge.plus' as const, onPress: addColumn }]
+                : []),
+              ...(detail.canCreate
+                ? [
+                    {
+                      key: 'new',
+                      label: source === 'jira' ? 'New issue' : 'New card',
+                      icon: 'plus' as const,
+                      sf: 'plus' as const,
+                      onPress: () => openNewItem(),
+                    },
+                  ]
+                : []),
             ]}
           />
         ) : null}
