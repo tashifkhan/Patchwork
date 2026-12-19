@@ -19,6 +19,7 @@ export function ExpressiveShape({
   size: number;
   color: string;
   rotation?: number;
+  shadow?: boolean;
   children?: ReactNode;
   style?: StyleProp<ViewStyle>;
 }) {
