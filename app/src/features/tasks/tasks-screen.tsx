@@ -1078,9 +1078,10 @@ export default function TasksScreen() {
               next to the button; long-press skips the menu and starts dictating. */}
           <FabMenu
             shape="setting"
-            accessibilityLabel="Add to-dos"
+            accessibilityLabel="Add or ask about to-dos"
             onLongPress={() => setDictating(true)}
             items={[
+              { key: 'assistant', label: 'Ask AI', icon: 'creation', sf: 'sparkles', onPress: () => router.push('/assistant') },
               { key: 'brain-dump', label: 'Brain dump', icon: 'head-lightbulb-outline', sf: 'brain.head.profile', onPress: () => router.push('/brain-dump') },
               { key: 'dictate', label: 'Dictate', icon: 'microphone', sf: 'mic', onPress: () => setDictating(true) },
               { key: 'new', label: 'New to-do', icon: 'plus', sf: 'plus', onPress: openNewCard },
