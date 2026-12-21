@@ -87,6 +87,7 @@ import { useSettingsStore } from '@/stores/settings-store';
 import { useGitHubSessionStore } from '@/stores/github-session-store';
 import { useUiStore } from '@/stores/ui-store';
 import { Text, View } from '@/tw';
+import { AI_ICON as aiIcon } from '@/lib/ai-icon';
 
 function collectTags(tasks: Task[]): string[] {
   const set = new Set<string>();
@@ -1081,7 +1082,7 @@ export default function TasksScreen() {
             accessibilityLabel="Add or ask about to-dos"
             onLongPress={() => setDictating(true)}
             items={[
-              { key: 'assistant', label: 'Ask AI', icon: 'creation', sf: 'sparkles', onPress: () => router.push('/assistant') },
+              { key: 'assistant', label: 'Ask AI', icon: aiIcon.icon, sf: aiIcon.sf, onPress: () => router.push('/assistant') },
               { key: 'brain-dump', label: 'Brain dump', icon: 'head-lightbulb-outline', sf: 'brain.head.profile', onPress: () => router.push('/brain-dump') },
               { key: 'dictate', label: 'Dictate', icon: 'microphone', sf: 'mic', onPress: () => setDictating(true) },
               { key: 'new', label: 'New to-do', icon: 'plus', sf: 'plus', onPress: openNewCard },

@@ -7,6 +7,7 @@ import { useTheme } from '@/components/theme/context';
 import { haptics } from '@/lib/haptics';
 import type { BoardAccessoryTarget } from '@/stores/board-accessory-store';
 import { Text, View } from '@/tw';
+import { AI_ICON as aiIcon } from '@/lib/ai-icon';
 
 /**
  * iOS: the tab bar's bottom accessory while a Jira board is on screen, in the
@@ -31,7 +32,7 @@ export function BoardAskAccessory({ target }: { target: BoardAccessoryTarget }) 
         accessibilityRole="button"
         accessibilityLabel={`Ask AI about ${target.title}`}
         style={{ flex: 1, alignSelf: 'stretch', flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-        <SymbolView name="sparkles" size={17} weight="semibold" tintColor={colors.accent} />
+        <SymbolView name={aiIcon.sf} size={17} weight="semibold" tintColor={colors.accent} />
         <Text numberOfLines={1} style={{ flex: 1, fontSize: 15, color: colors.text2 }}>
           {inline ? 'Ask AI' : `Ask about ${target.title}`}
         </Text>

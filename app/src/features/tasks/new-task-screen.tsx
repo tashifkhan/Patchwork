@@ -40,6 +40,7 @@ import { useTagPickerStore } from '@/features/tasks/tag-picker-store';
 import { useUiStore } from '@/stores/ui-store';
 import { KeyboardScrollView } from '@/components/ui/keyboard';
 import { ScrollView, Text, TextInput, View } from '@/tw';
+import { AI_ICON as aiIcon } from '@/lib/ai-icon';
 
 type IconName = React.ComponentProps<typeof MaterialCommunityIcons>['name'];
 
@@ -669,7 +670,7 @@ export default function NewTaskScreen() {
                   keyboardShouldPersistTaps="handled"
                   contentContainerStyle={{ gap: 8, paddingRight: 20 }}>
                   <AiChip
-                    icon="creation"
+                    icon={aiIcon.icon}
                     label="Write with AI"
                     emphasized
                     onPress={generateFromText}
@@ -692,7 +693,7 @@ export default function NewTaskScreen() {
                   gap: 8,
                 }}>
                 <AiChip
-                  icon="creation"
+                  icon={aiIcon.icon}
                   label="Write with AI"
                   emphasized
                   onPress={generateFromText}

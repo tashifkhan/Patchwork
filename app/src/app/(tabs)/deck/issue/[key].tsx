@@ -69,6 +69,7 @@ import { haptics } from '@/lib/haptics';
 import { useTabBarFabOffset } from '@/lib/tab-bar';
 import { handleJiraError, useJiraAccounts, useJiraSessionStore } from '@/stores/jira-session-store';
 import { Text, View } from '@/tw';
+import { AI_ICON as aiIcon } from '@/lib/ai-icon';
 
 const IOS = Platform.OS === 'ios';
 
@@ -1101,7 +1102,7 @@ function QueueBar({
       }}>
       <View className="flex-row items-center" style={{ gap: 12 }}>
         <ExpressiveShape shape="sunny" size={36} color={colors.primaryContainer}>
-          <MaterialCommunityIcons name="creation" size={18} color={colors.onPrimaryContainer} />
+          <MaterialCommunityIcons name={aiIcon.icon} size={18} color={colors.onPrimaryContainer} />
         </ExpressiveShape>
         <View style={{ flex: 1 }}>
           <Text style={{ fontSize: 15, fontWeight: '600', color: colors.text }}>{`Reviewing ${index + 1} of ${total}`}</Text>

@@ -50,6 +50,7 @@ import { MAX_SECONDS, RECORDING, RECORDING_MIME_TYPE, SPEECH_DB, meterToLevel, p
 import { handleJiraError } from '@/stores/jira-session-store';
 import { useSettingsStore } from '@/stores/settings-store';
 import { Text, TextInput, View } from '@/tw';
+import { AI_ICON as aiIcon } from '@/lib/ai-icon';
 
 type Phase = 'idle' | 'starting' | 'recording' | 'thinking' | 'applying';
 
@@ -715,7 +716,7 @@ function AssistantMark({ size, working = false }: { size: number; working?: bool
   const spin = useAnimatedStyle(() => ({ transform: [{ rotate: `${turn.get()}deg` }, { scale: scale.get() }] }));
   return (
     <Animated.View style={[{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }, spin]}>
-      <MaterialCommunityIcons name="creation" size={size} color={colors.accent} />
+      <MaterialCommunityIcons name={aiIcon.icon} size={size} color={colors.accent} />
     </Animated.View>
   );
 }

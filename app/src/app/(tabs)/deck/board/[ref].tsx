@@ -44,6 +44,7 @@ import { useTabBarContentPadding } from '@/lib/tab-bar';
 import { BOTTOM_ACCESSORY, useBoardAccessoryStore } from '@/stores/board-accessory-store';
 import { useSettingsStore } from '@/stores/settings-store';
 import { Text, View } from '@/tw';
+import { AI_ICON as aiIcon } from '@/lib/ai-icon';
 
 const GAP = 12;
 const IOS = Platform.OS === 'ios';
@@ -400,7 +401,7 @@ export default function BoardScreen() {
       />
       <Stack.Toolbar placement="right">
         {source === 'jira' && detail.jira && !BOTTOM_ACCESSORY ? (
-          <Stack.Toolbar.Button icon="sparkles" accessibilityLabel="Ask AI about this board" onPress={() => openAssistant()} />
+          <Stack.Toolbar.Button icon={aiIcon.sf} accessibilityLabel="Ask AI about this board" onPress={() => openAssistant()} />
         ) : null}
         <Stack.Toolbar.Menu icon="ellipsis" accessibilityLabel="Board options">
           {[
@@ -420,7 +421,7 @@ export default function BoardScreen() {
               </Stack.Toolbar.MenuAction>
             ) : null,
             source === 'jira' && detail.jira ? (
-              <Stack.Toolbar.MenuAction key="ask" icon="sparkles" onPress={() => openAssistant()}>
+              <Stack.Toolbar.MenuAction key="ask" icon={aiIcon.sf} onPress={() => openAssistant()}>
                 Ask AI
               </Stack.Toolbar.MenuAction>
             ) : null,
@@ -628,7 +629,7 @@ export default function BoardScreen() {
             items={[
               ...(aiFab
                 ? [
-                    { key: 'ask', label: 'Ask AI', icon: 'creation' as const, sf: 'sparkles' as const, onPress: () => openAssistant() },
+                    { key: 'ask', label: 'Ask AI', icon: aiIcon.icon, sf: aiIcon.sf, onPress: () => openAssistant() },
                     { key: 'talk', label: 'Talk to board', icon: 'microphone' as const, sf: 'mic' as const, onPress: () => openAssistant(true) },
                   ]
                 : []),
