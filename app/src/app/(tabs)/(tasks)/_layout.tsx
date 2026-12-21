@@ -16,6 +16,7 @@ export default function TasksLayout() {
     <Stack screenOptions={themedStackScreenOptions(colors)}>
       <Stack.Screen name="index" options={{ title: 'Tasks' }} />
       <Stack.Screen name="task/[uid]" options={{ title: 'Task', headerLargeTitle: false }} />
+      <Stack.Screen name="assistant" options={{ title: 'Assistant', headerLargeTitle: false }} />
       <Stack.Screen
         name="github-issue/[id]"
         options={{ title: 'GitHub Issue', headerLargeTitle: false }}

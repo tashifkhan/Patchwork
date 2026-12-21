@@ -7,6 +7,7 @@ import type { JiraIssueScope } from '@/api/jira';
 import type { SlackListRef } from '@/api/slack';
 import { normalizeReminderOffsets } from '@/lib/reminder-offsets';
 import { assertSafeAiBaseUrl } from '@/lib/secure-url';
+import { DEFAULT_FAB_SHAPE, DEFAULT_FAB_SIZE, type FabShapeId, type FabSizeId } from '@/components/ui/expressive-shape-types';
 import type {
   GitHubIssueScope,
   GitHubIssueState,
@@ -57,6 +58,10 @@ export interface ExtraPreferences {
   appleReminders: boolean;
   /** Day calendar zoom: multiplies each platform's default hour height. Pinch the timeline to change it. */
   calendarZoom: number;
+  /** Android: the outline of the floating AI button, an M3 Expressive shape picked in Appearance. */
+  fabShape: FabShapeId;
+  /** Android: M3 Expressive FAB size for the shaped buttons. */
+  fabSize: FabSizeId;
 }
 
 export const DEFAULT_EXTRAS: ExtraPreferences = {
@@ -81,6 +86,8 @@ export const DEFAULT_EXTRAS: ExtraPreferences = {
   hiddenEventCalendars: [],
   appleReminders: false,
   calendarZoom: 1,
+  fabShape: DEFAULT_FAB_SHAPE,
+  fabSize: DEFAULT_FAB_SIZE,
 };
 export type { GitHubIssueScope, GitHubIssueState } from '@/features/github/types';
 

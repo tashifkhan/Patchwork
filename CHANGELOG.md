@@ -2,6 +2,21 @@
 
 All notable changes to Patchwork. Versions follow semver, and each section is the source for that tag's GitHub release body.
 
+## [1.19.0] - 2026-12-21
+
+### Added
+
+- Ask AI about your to-dos. Tap + on Tasks and choose Ask AI, then type, talk or send a photo: "push the dentist to Friday and tick off groceries", "clear everything I finished", "find duplicates". The assistant drafts the changes, one row per to-do, and nothing changes until you tap Apply. It can add, edit, tick off, reopen, move and delete. Deletes ask first and go to the recycle bin.
+- On Android, pick the shape and size of the floating + buttons under Settings > Appearance > Floating buttons. There are 14 shapes, from the plain M3 button to cookie, clover, flower, gem and heart, in three sizes.
+- The Boards list has a + button for a new board, card or issue.
+- On every board, a + button holds New issue or New card and Add column. On Jira boards it also holds Ask AI and Talk to board, and holding it starts the assistant in voice mode.
+
+### Changed
+
+- On Tasks, the mic button and the brain dump icon fold into the one + button. Tap it for New to-do, Dictate, Brain dump or Ask AI. Hold it to start dictating.
+- AI is marked with one four-point spark everywhere in the app, in place of the cluster of sparkles.
+- The floating buttons have a soft shadow, squish when pressed and turn one notch as they open.
+
 ## [1.18.1] - 2026-12-18
 
 ### Fixed

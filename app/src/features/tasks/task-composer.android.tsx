@@ -32,6 +32,7 @@ import { blockMinutes, formatLength, withEnd, withStart } from '@/lib/time-block
 import { atDay } from '@/features/tasks/when';
 import { useAdaptiveLayout } from '@/hooks/use-adaptive-layout';
 import { ScrollView, Text, View } from '@/tw';
+import { AI_ICON as aiIcon } from '@/lib/ai-icon';
 
 type IconName = ComponentProps<typeof MaterialCommunityIcons>['name'];
 const REDUCE = { reduceMotion: ReduceMotion.System } as const;
@@ -233,7 +234,7 @@ export function TaskComposer(props: TaskComposerProps) {
           ) : null}
 
           <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
-            <AiAction icon="creation" label="Write with AI" onPress={props.ai.write} showLabel />
+            <AiAction icon={aiIcon.icon} label="Write with AI" onPress={props.ai.write} showLabel />
             <AiAction icon="microphone-outline" label="Dictate" onPress={props.ai.dictate} />
             <AiAction icon="camera-outline" label="Camera" onPress={props.ai.camera} />
             <AiAction icon="image-outline" label="Photo" onPress={props.ai.photo} />

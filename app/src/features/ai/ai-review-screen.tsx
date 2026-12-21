@@ -24,6 +24,7 @@ import { themedStackScreenOptions } from '@/lib/screen-options';
 import { useAiStagingStore } from '@/features/ai/ai-staging-store';
 import { useSettingsStore } from '@/stores/settings-store';
 import { Text, TextInput, View } from '@/tw';
+import { AI_ICON as aiIcon } from '@/lib/ai-icon';
 
 export default function AiReviewScreen() {
   const { colors, scheme } = useTheme();
@@ -168,7 +169,7 @@ export default function AiReviewScreen() {
             justifyContent: 'center',
             backgroundColor: colors.primaryContainer,
           }}>
-          <MaterialCommunityIcons name="creation" size={32} color={colors.onPrimaryContainer} />
+          <MaterialCommunityIcons name={aiIcon.icon} size={32} color={colors.onPrimaryContainer} />
         </View>
         <Text style={{ fontSize: 20, fontWeight: '700', color: colors.text, textAlign: 'center' }}>
           Nothing to review
@@ -238,7 +239,7 @@ export default function AiReviewScreen() {
             backgroundColor: colors.bg3,
           }}>
           <MaterialCommunityIcons
-            name="creation"
+            name={aiIcon.icon}
             size={22}
             color={colors.accent}
             style={{ marginBottom: 11 }}

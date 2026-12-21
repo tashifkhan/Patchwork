@@ -148,6 +148,10 @@ export function normalizeJiraSite(input: string): string {
   } catch {
     throw new JiraError('That does not look like a Jira site address.');
   }
+  // Dev builds only: a mock Jira on this machine (see .scratch/mock-jira.mjs).
+  if (__DEV__ && url.protocol === 'http:' && ['10.0.2.2', 'localhost', '127.0.0.1'].includes(url.hostname)) {
+    return `http://${url.host}`;
+  }
   if (url.protocol !== 'https:') throw new JiraError('Jira sites must use https.');
   return `https://${url.host}`;
 }

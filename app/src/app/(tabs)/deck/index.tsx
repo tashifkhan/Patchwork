@@ -12,6 +12,7 @@ import { BoardStack } from '@/components/boards/board-stack';
 import { BoardTile } from '@/components/boards/board-tile';
 import { READABLE_MAX_WIDTH } from '@/hooks/use-adaptive-layout';
 import { GroupedCard, useSettingsColors } from '@/components/settings/settings-list';
+import { FabMenu } from '@/components/ui/fab-menu';
 import { GlassIconButton } from '@/components/ui/glass-button';
 import { useTheme } from '@/components/theme/context';
 import { EmptyState } from '@/components/ui/empty-state';
@@ -163,7 +164,6 @@ export default function BoardsScreen() {
             setQuery('');
           }}
         />
-        <IconButton icon="plus" label="New board" onPress={() => router.push('/new-board')} />
       </View>
       {searching ? (
         <View
@@ -411,6 +411,22 @@ export default function BoardsScreen() {
           </>
         )}
       </KeyboardScrollView>
+      {!IOS ? (
+        // Android: the same shaped + as Tasks, with what the iOS toolbar + offers.
+        <FabMenu
+          shape="setting"
+          accessibilityLabel="New board, card or issue"
+          items={[
+            ...(jiraConnected
+              ? [{ key: 'issue', label: 'New Jira issue', icon: 'square-edit-outline' as const, sf: 'square.and.pencil' as const, onPress: () => router.push('/new-issue') }]
+              : []),
+            ...(deckBoards.length > 0
+              ? [{ key: 'card', label: 'New card', icon: 'card-plus-outline' as const, sf: 'rectangle.stack.badge.plus' as const, onPress: () => router.push('/new-card') }]
+              : []),
+            { key: 'board', label: 'New board', icon: 'view-column-outline' as const, sf: 'rectangle.split.3x1' as const, onPress: () => router.push('/new-board') },
+          ]}
+        />
+      ) : null}
       {IOS && noBoards ? (
         // Like SwiftUI's `.overlay { ContentUnavailableView }`: centred on
         // the screen, above the (empty) list.

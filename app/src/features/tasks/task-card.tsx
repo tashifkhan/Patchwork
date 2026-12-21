@@ -31,6 +31,7 @@ import { atDay, describeWhen, quickWhen, type QuickWhen } from '@/features/tasks
 import { usePomodoroStore } from '@/stores/pomodoro-store';
 import { useTagPickerStore } from '@/features/tasks/tag-picker-store';
 import { Text, TextInput, View } from '@/tw';
+import { AI_ICON as aiIcon } from '@/lib/ai-icon';
 
 type IconName = React.ComponentProps<typeof MaterialCommunityIcons>['name'];
 
@@ -608,7 +609,7 @@ export function TaskCard({
           ) : null}
           {isNew && onOpenAi ? (
             <FooterButton
-              icon="creation"
+              icon={aiIcon.icon}
               label="Write with AI or import a photo"
               onPress={() => {
                 haptics.tap();

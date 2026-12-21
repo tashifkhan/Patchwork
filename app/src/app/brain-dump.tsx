@@ -41,6 +41,7 @@ import { todayKey, unsortedText, useBrainDumpStore, type DumpDay } from '@/store
 import { useSettingsStore } from '@/stores/settings-store';
 import { KeyboardScrollView } from '@/components/ui/keyboard';
 import { Text, TextInput, View } from '@/tw';
+import { AI_ICON as aiIcon } from '@/lib/ai-icon';
 
 const longDay = new Intl.DateTimeFormat(undefined, { weekday: 'long', day: 'numeric', month: 'long' });
 
@@ -654,7 +655,7 @@ function SortButton({ disabled, count, onPress }: { disabled: boolean; count: nu
   const a11y = `Sort ${count} thought${count === 1 ? '' : 's'} into to-dos and notes, and save the raw dump to ${BRAIN_DUMP_LIST}`;
   if (glass) {
     // iOS 26: accent-tinted glass, the screen's one prominent action.
-    return <GlassPillButton prominent sf="sparkles" disabled={disabled} label={label} accessibilityLabel={a11y} onPress={onPress} />;
+    return <GlassPillButton prominent sf={aiIcon.sf} disabled={disabled} label={label} accessibilityLabel={a11y} onPress={onPress} />;
   }
   return (
     <ElasticPressable
@@ -675,7 +676,7 @@ function SortButton({ disabled, count, onPress }: { disabled: boolean; count: nu
         gap: 10,
         overflow: 'hidden',
       })}>
-      <MaterialCommunityIcons name="creation" size={22} color={colors.onAccent} />
+      <MaterialCommunityIcons name={aiIcon.icon} size={22} color={colors.onAccent} />
       <Text style={{ fontSize: 16, fontWeight: '600', color: colors.onAccent }}>{label}</Text>
     </ElasticPressable>
   );

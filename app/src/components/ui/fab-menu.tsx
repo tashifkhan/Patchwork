@@ -16,11 +16,21 @@ import Animated, {
 } from 'react-native-reanimated';
 
 import { useTheme } from '@/components/theme/context';
+import { ExpressiveShape } from '@/components/ui/expressive-shape';
+import {
+  DEFAULT_FAB_SHAPE,
+  fabShapeSpin,
+  fabSize,
+  isFabShape,
+  type ExpressiveShapeName,
+  type FabShapeId,
+} from '@/components/ui/expressive-shape-types';
 import { usePredictiveBack } from '@/hooks/use-predictive-back';
 import { haptics } from '@/lib/haptics';
 import { PAISA } from '@/lib/motion';
 import { useTabBarFabOffset } from '@/lib/tab-bar';
-import { withAlpha } from '@/lib/theme';
+import { mixHex, withAlpha } from '@/lib/theme';
+import { useSettingsStore } from '@/stores/settings-store';
 import { Text, View } from '@/tw';
 
 type IconName = ComponentProps<typeof MaterialCommunityIcons>['name'];
@@ -35,7 +45,6 @@ export interface FabMenuItem {
 }
 
 const REDUCE = { reduceMotion: ReduceMotion.System } as const;
-const FAB = 56;
 const ITEM_HEIGHT = 56;
 
 /** A menu item rising out of the FAB: up, grown to size, faded in, after `delay`. */
@@ -61,21 +70,54 @@ function riseFromFab(delay: number) {
  * closes it.
  *
  * `items` read top to bottom, so the last one sits next to the FAB.
+ *
+ * With a `shape` the FAB is an expressive shape (a cookie, say) that turns a
+ * notch as it opens, and any `icon` other than the plus fades into an ×.
+ * `shape="setting"` takes the shape picked under Appearance > Floating buttons;
  */
 export function FabMenu({
   items,
   accessibilityLabel = 'Create',
   bottom: bottomOverride,
+  icon = 'plus',
+  shape: shapeProp,
+  tone = 'primary',
+  onLongPress,
 }: {
   items: FabMenuItem[];
   accessibilityLabel?: string;
   bottom?: number;
+  icon?: IconName;
+  shape?: ExpressiveShapeName | 'setting';
+  /** `tertiary` sets the FAB apart from the screen's primary actions, as the AI button does. */
+  tone?: 'primary' | 'tertiary';
+  /** A shortcut past the menu, e.g. straight to voice. */
+  onLongPress?: () => void;
 }) {
-  const { colors } = useTheme();
+  const { colors, scheme } = useTheme();
+  const savedShape = useSettingsStore((s) => s.fabShape);
+  const savedSize = useSettingsStore((s) => s.fabSize);
+  const fromSettings = shapeProp === 'setting';
+  // Screens that use the Appearance shape also use its size; the rest stay at 56dp.
+  const dims = fromSettings ? fabSize(savedSize) : fabSize('regular');
+  const FAB = dims.size;
+  const corner = dims.corner;
+  const glyph = Math.round(dims.icon * 1.15);
+  const picked: FabShapeId = isFabShape(savedShape) ? savedShape : DEFAULT_FAB_SHAPE;
+  // `square` is the plain M3 FAB, which keeps the corner morph below.
+  const shape = shapeProp === 'setting' ? (picked === 'square' ? undefined : picked) : shapeProp;
+  const spin = shapeProp === 'setting' ? fabShapeSpin(picked) : 40;
   const tabBarBottom = useTabBarFabOffset();
   const bottom = bottomOverride ?? tabBarBottom;
   const [open, setOpen] = useState(false);
   const progress = useSharedValue(0);
+  const dark = scheme === 'dark';
+  const restFill =
+    tone === 'tertiary' ? mixHex(colors.yellow, '#FFFFFF', dark ? 0.5 : 0.72) : colors.primaryContainer;
+  const restInk = tone === 'tertiary' ? mixHex(colors.yellow, '#000000', 0.8) : colors.onPrimaryContainer;
+  const openFill = tone === 'tertiary' ? mixHex(colors.yellow, '#FFFFFF', dark ? 0.78 : 0.86) : colors.accent;
+  const openInk = tone === 'tertiary' ? restInk : colors.onAccent;
+  const plus = icon === 'plus';
 
   useEffect(() => {
     progress.set(withSpring(open ? 1 : 0, { ...PAISA.expand, ...REDUCE }));
@@ -107,12 +149,22 @@ export function FabMenu({
   }));
   const scrimStyle = useAnimatedStyle(() => ({ opacity: 1 - 0.6 * back.value }));
 
-  const toggleStyle = useAnimatedStyle(() => ({
-    borderRadius: interpolate(progress.value - 0.4 * back.value, [0, 1], [16, FAB / 2], 'clamp'),
-    backgroundColor: interpolateColor(progress.value - 0.4 * back.value, [0, 1], [colors.primaryContainer, colors.accent]),
+  const toggleStyle = useAnimatedStyle(() =>
+    shape
+      ? {}
+      : {
+          borderRadius: interpolate(progress.value - 0.4 * back.value, [0, 1], [corner, FAB / 2], 'clamp'),
+          backgroundColor: interpolateColor(progress.value - 0.4 * back.value, [0, 1], [restFill, openFill]),
+        }
+  );
+  // `spin` is one lobe's worth of turn (40 degrees on a 9-sided cookie), so
+  // the shape lands back on its own outline when the menu is open.
+  const shapeStyle = useAnimatedStyle(() => ({
+    transform: [{ rotate: `${Math.max(0, progress.value - 0.4 * back.value) * spin}deg` }],
   }));
+  const shapeOpen = useAnimatedStyle(() => ({ opacity: progress.value }));
   const iconStyle = useAnimatedStyle(() => ({
-    transform: [{ rotate: `${Math.max(0, progress.value - 0.4 * back.value) * 135}deg` }],
+    transform: [{ rotate: `${Math.max(0, progress.value - 0.4 * back.value) * (plus ? 135 : 90)}deg` }],
   }));
   const plusInk = useAnimatedStyle(() => ({ opacity: 1 - progress.value }));
   const closeInk = useAnimatedStyle(() => ({ opacity: progress.value }));
@@ -120,6 +172,12 @@ export function FabMenu({
   function toggle() {
     haptics.impact(open ? 'light' : 'medium');
     setOpen((v) => !v);
+  }
+
+  function longPress() {
+    if (!onLongPress || open) return;
+    haptics.impact('heavy');
+    onLongPress();
   }
 
   function pick(item: FabMenuItem) {
@@ -165,10 +223,14 @@ export function FabMenu({
 
         <Pressable
           onPress={toggle}
+          onLongPress={onLongPress ? longPress : undefined}
           accessibilityRole="button"
           accessibilityLabel={open ? 'Close menu' : accessibilityLabel}
+          accessibilityHint={onLongPress && !open ? 'Long press to start talking' : undefined}
           accessibilityState={{ expanded: open }}
-          hitSlop={4}>
+          hitSlop={4}
+          // A short squish under the finger, like the Compose FAB's press.
+          style={({ pressed }) => ({ transform: [{ scale: pressed ? 0.92 : 1 }] })}>
           <Animated.View
             style={[
               {
@@ -176,18 +238,26 @@ export function FabMenu({
                 height: FAB,
                 alignItems: 'center',
                 justifyContent: 'center',
-                overflow: 'hidden',
-                elevation: 6,
-                boxShadow: `0 6px 18px ${withAlpha(colors.accent, 0.3)}`,
               },
+              shape
+                ? null
+                : { overflow: 'hidden', elevation: 6, boxShadow: `0 6px 18px ${withAlpha(colors.accent, 0.3)}` },
               toggleStyle,
             ]}>
-            <Animated.View style={[{ width: 28, height: 28 }, iconStyle]}>
+            {shape ? (
+              <Animated.View style={[StyleSheet.absoluteFill, shapeStyle]} pointerEvents="none">
+                <ExpressiveShape shape={shape} size={FAB} color={restFill} shadow />
+                <Animated.View style={[StyleSheet.absoluteFill, shapeOpen]}>
+                  <ExpressiveShape shape={shape} size={FAB} color={openFill} />
+                </Animated.View>
+              </Animated.View>
+            ) : null}
+            <Animated.View style={[{ width: glyph, height: glyph }, iconStyle]}>
               <Animated.View style={[StyleSheet.absoluteFill, plusInk]}>
-                <MaterialCommunityIcons name="plus" size={28} color={colors.onPrimaryContainer} />
+                <MaterialCommunityIcons name={icon} size={plus ? glyph : glyph - 2} color={restInk} />
               </Animated.View>
               <Animated.View style={[StyleSheet.absoluteFill, closeInk]}>
-                <MaterialCommunityIcons name="plus" size={28} color={colors.onAccent} />
+                <MaterialCommunityIcons name={plus ? 'plus' : 'close'} size={glyph} color={openInk} />
               </Animated.View>
             </Animated.View>
           </Animated.View>

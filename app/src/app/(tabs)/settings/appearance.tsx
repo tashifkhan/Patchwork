@@ -16,6 +16,8 @@ import {
 } from '@/components/settings/settings-list';
 import { useTheme } from '@/components/theme/context';
 import { Button } from '@/components/ui/button';
+import { ExpressiveShape } from '@/components/ui/expressive-shape';
+import { FAB_SHAPES, FAB_SIZES, fabSize, isFabShape, DEFAULT_FAB_SHAPE, type FabSizeId } from '@/components/ui/expressive-shape-types';
 import { CAN_FROST } from '@/components/ui/frost';
 import { SegmentedChoice } from '@/components/ui/segmented-choice';
 import { BUILT_IN_FONTS, importFontFile } from '@/lib/fonts';
@@ -167,6 +169,8 @@ export default function AppearanceScreen() {
 
       <TypographyGroup />
 
+      {isAndroid ? <FabShapeGroup /> : null}
+
       {/* Display options */}
       <SettingsGroup title="Display">
         {isAndroid ? (
@@ -215,6 +219,87 @@ export default function AppearanceScreen() {
 
       <NavBarGroups />
     </SettingsScreen>
+  );
+}
+
+const SHAPE_TILE = 52;
+
+/**
+ * Android: the outline of the floating AI button. Each choice is drawn as the
+ * real Compose shape in the button's own colours, so what you tap is what the
+ * button becomes.
+ */
+function FabShapeGroup() {
+  const { colors } = useTheme();
+  const saved = useSettingsStore((s) => s.fabShape);
+  const savedSize = useSettingsStore((s) => s.fabSize);
+  const sizeValue = (Object.keys(FAB_SIZES) as FabSizeId[]).find((id) => FAB_SIZES[id] === fabSize(savedSize)) ?? 'medium';
+  const setExtras = useSettingsStore((s) => s.setExtras);
+  const current = isFabShape(saved) ? saved : DEFAULT_FAB_SHAPE;
+  // The + button's own colours, the one most people see.
+  const fill = colors.primaryContainer;
+  const ink = colors.onPrimaryContainer;
+  const label = FAB_SHAPES.find((shape) => shape.id === current)?.label ?? '';
+
+  return (
+    <SettingsGroup
+      title="Floating buttons"
+      footer={`The + buttons on Tasks and Boards are a ${label.toLowerCase()}. They turn one notch when they open.`}>
+      <SettingsCell>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', rowGap: 14 }}>
+          {FAB_SHAPES.map((shape) => {
+            const active = shape.id === current;
+            return (
+              <Pressable
+                key={shape.id}
+                onPress={() => setExtras({ fabShape: shape.id })}
+                accessibilityRole="radio"
+                accessibilityState={{ checked: active }}
+                accessibilityLabel={`${shape.label} button shape`}
+                style={({ pressed }) => ({
+                  width: '25%',
+                  alignItems: 'center',
+                  gap: 6,
+                  transform: [{ scale: pressed ? 0.92 : 1 }],
+                })}>
+                <View
+                  style={{
+                    width: SHAPE_TILE + 12,
+                    height: SHAPE_TILE + 12,
+                    borderRadius: active ? 22 : (SHAPE_TILE + 12) / 2,
+                    borderCurve: 'continuous',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    backgroundColor: active ? colors.selectionBg : 'transparent',
+                  }}>
+                  <ExpressiveShape shape={shape.id} size={SHAPE_TILE} color={fill}>
+                    <MaterialCommunityIcons name="plus" size={24} color={ink} />
+                  </ExpressiveShape>
+                </View>
+                <Text
+                  numberOfLines={1}
+                  style={{
+                    fontSize: 13,
+                    fontWeight: active ? '700' : '400',
+                    color: active ? colors.text : colors.text2,
+                  }}>
+                  {shape.label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+      </SettingsCell>
+      <RowSeparator />
+      <SettingsCell>
+        <Text className="text-sf-text text-base">Size</Text>
+        <SegmentedChoice
+          options={(Object.keys(FAB_SIZES) as FabSizeId[]).map((id) => ({ label: FAB_SIZES[id].label, value: id }))}
+          value={sizeValue}
+          onChange={(value) => setExtras({ fabSize: value })}
+        />
+      </SettingsCell>
+    </SettingsGroup>
   );
 }
 
@@ -594,3 +679,4 @@ function NavBarGroups() {
     </>
   );
 }
+

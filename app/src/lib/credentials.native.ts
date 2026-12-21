@@ -403,7 +403,7 @@ function isJiraCredentials(value: unknown): value is JiraCredentials {
   return (
     c.schemaVersion === 1 &&
     typeof c.site === 'string' &&
-    c.site.startsWith('https://') &&
+    (c.site.startsWith('https://') || (__DEV__ && /^http:\/\/(10\.0\.2\.2|localhost|127\.0\.0\.1)(:\d+)?$/.test(c.site))) &&
     typeof c.email === 'string' &&
     typeof c.apiToken === 'string' &&
     c.apiToken.length > 0 &&

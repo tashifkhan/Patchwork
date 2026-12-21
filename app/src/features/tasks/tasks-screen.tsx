@@ -47,9 +47,9 @@ import {
   type KeyboardAwareScrollViewRef,
 } from '@/components/ui/keyboard';
 import { ElasticPressable } from '@/components/ui/motion';
-import { Fab } from '@/components/ui/fab';
+import { fabSize } from '@/components/ui/expressive-shape-types';
+import { FabMenu } from '@/components/ui/fab-menu';
 import { Frost } from '@/components/ui/frost';
-import { DictateFab } from '@/features/ai/dictate-fab';
 import { DictationSheet } from '@/features/ai/dictation-sheet';
 import { SyncBanner } from '@/features/sync/sync-banner';
 import { StatusBanner } from '@/components/ui/status-banner';
@@ -87,6 +87,7 @@ import { useSettingsStore } from '@/stores/settings-store';
 import { useGitHubSessionStore } from '@/stores/github-session-store';
 import { useUiStore } from '@/stores/ui-store';
 import { Text, View } from '@/tw';
+import { AI_ICON as aiIcon } from '@/lib/ai-icon';
 
 function collectTags(tasks: Task[]): string[] {
   const set = new Set<string>();
@@ -133,6 +134,7 @@ export default function TasksScreen() {
   const deleteTask = useDeleteTask();
   const bulk = useBulkTaskAction();
   const fabBottom = useTabBarFabOffset();
+  const fabHeight = fabSize(useSettingsStore((s) => s.fabSize)).size;
   const taskWarnings = useTaskWarnings();
   const fromCache = useTasksFromCache();
   // A failed sync while the last one is on screen reads as offline, not as an empty list.
@@ -456,7 +458,7 @@ export default function TasksScreen() {
       // floats `fabBottom` above the list's bottom edge.
       scrollRef.current?.measureInWindow((_x, listTop, _w, listHeight) => {
         const visibleTop = listTop + 8;
-        const visibleBottom = listTop + listHeight - fabBottom - 60 - 16;
+        const visibleBottom = listTop + listHeight - fabBottom - fabHeight - 4 - 16;
         let delta = 0;
         if (bottom > visibleBottom) delta = bottom - visibleBottom;
         // Never push the top of the card off-screen to show its bottom.
@@ -465,7 +467,7 @@ export default function TasksScreen() {
         scrollRef.current?.scrollTo({ y: Math.max(0, scrollY.current + delta), animated: true });
       });
     },
-    [fabBottom]
+    [fabBottom, fabHeight]
   );
 
   // My lists hands over "New list": open the form here, where the accounts are.
@@ -799,7 +801,6 @@ export default function TasksScreen() {
               <View style={{ marginTop: Platform.OS === 'ios' ? 4 : 2 }}>
                 <HeaderIcons
                   items={[
-                    { icon: 'head-lightbulb-outline', label: 'Brain dump', href: '/brain-dump' },
                     { icon: 'timer-outline', label: 'Focus timer', href: '/pomodoro' },
                   ]}
                 />
@@ -1074,8 +1075,19 @@ export default function TasksScreen() {
       ) : null}
       {process.env.EXPO_OS !== 'web' && expandedId == null && selection == null ? (
         <>
-          <DictateFab onPress={() => setDictating(true)} />
-          <Fab onPress={openNewCard} accessibilityLabel="New to-do" />
+          {/* One + for everything that adds to the list. New to-do sits
+              next to the button; long-press skips the menu and starts dictating. */}
+          <FabMenu
+            shape="setting"
+            accessibilityLabel="Add or ask about to-dos"
+            onLongPress={() => setDictating(true)}
+            items={[
+              { key: 'assistant', label: 'Ask AI', icon: aiIcon.icon, sf: aiIcon.sf, onPress: () => router.push('/assistant') },
+              { key: 'brain-dump', label: 'Brain dump', icon: 'head-lightbulb-outline', sf: 'brain.head.profile', onPress: () => router.push('/brain-dump') },
+              { key: 'dictate', label: 'Dictate', icon: 'microphone', sf: 'mic', onPress: () => setDictating(true) },
+              { key: 'new', label: 'New to-do', icon: 'plus', sf: 'plus', onPress: openNewCard },
+            ]}
+          />
         </>
       ) : null}
       {selection != null ? (
