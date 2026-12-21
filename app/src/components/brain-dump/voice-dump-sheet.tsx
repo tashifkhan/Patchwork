@@ -3,8 +3,7 @@ import {
   requestRecordingPermissionsAsync,
   setAudioModeAsync,
   useAudioRecorder,
-  useAudioRecorderState,
-} from 'expo-audio';
+  } from 'expo-audio';
 import { useKeepAwake } from 'expo-keep-awake';
 import { router } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -34,6 +33,7 @@ import {
   SPEECH_DB,
   meterToLevel,
   prepareWithTimeout,
+  useRecorderStatus,
 } from '@/lib/voice-recording';
 import { Text, TextInput, View } from '@/tw';
 
@@ -60,7 +60,6 @@ export function VoiceDumpSheet({
   const { colors, scheme } = useTheme();
   const panel = useSheetPanel(16);
   const recorder = useAudioRecorder(RECORDING);
-  const status = useAudioRecorderState(recorder, 80);
   const [phase, setPhase] = useState<Phase>('starting');
   const [message, setMessage] = useState<string | null>(null);
   const [errorKind, setErrorKind] = useState<ErrorKind>('retry');
@@ -68,6 +67,9 @@ export function VoiceDumpSheet({
   const [transcript, setTranscript] = useState('');
   const [showTranscript, setShowTranscript] = useState(false);
   const [paused, setPaused] = useState(false);
+  const status = useRecorderStatus(recorder, phase === 'recording');
+  // True once record() ran: the recorder can't be queried while it's still preparing.
+  const started = useRef(false);
   const cancelled = useRef(false);
   const peakDb = useRef<number | null>(null);
 
@@ -110,6 +112,7 @@ export function VoiceDumpSheet({
       await prepareWithTimeout(recorder.prepareToRecordAsync());
       if (cancelled.current) return;
       recorder.record();
+      started.current = true;
       haptics.impact('medium');
       setPhase('recording');
     } catch (error) {
@@ -125,7 +128,8 @@ export function VoiceDumpSheet({
 
   const release = useCallback(async () => {
     try {
-      if (recorder.getStatus().isRecording) await recorder.stop();
+      if (started.current && recorder.getStatus().isRecording) await recorder.stop();
+      started.current = false;
     } catch {
       // Already stopped.
     }

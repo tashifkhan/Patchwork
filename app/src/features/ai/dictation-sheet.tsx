@@ -3,8 +3,7 @@ import {
   requestRecordingPermissionsAsync,
   setAudioModeAsync,
   useAudioRecorder,
-  useAudioRecorderState,
-} from 'expo-audio';
+  } from 'expo-audio';
 import { router } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Linking, Modal, Pressable } from 'react-native';
@@ -29,7 +28,7 @@ import {
 } from '@/features/sync/connectivity';
 import { haptics } from '@/lib/haptics';
 import { DURATION, EASING } from '@/lib/motion';
-import { MAX_SECONDS, RECORDING, RECORDING_MIME_TYPE, SPEECH_DB, meterToLevel, prepareWithTimeout } from '@/lib/voice-recording';
+import { MAX_SECONDS, RECORDING, RECORDING_MIME_TYPE, SPEECH_DB, meterToLevel, prepareWithTimeout, useRecorderStatus } from '@/lib/voice-recording';
 import { useAiStagingStore } from '@/features/ai/ai-staging-store';
 import { Text, View } from '@/tw';
 
@@ -64,13 +63,15 @@ export function DictationSheet({
   const { colors, scheme } = useTheme();
   const panel = useSheetPanel(16);
   const recorder = useAudioRecorder(RECORDING);
-  const status = useAudioRecorderState(recorder, 80);
   const setStaged = useAiStagingStore((s) => s.setStaged);
   const [phase, setPhase] = useState<Phase>('starting');
   const [message, setMessage] = useState<string | null>(null);
   const [errorKind, setErrorKind] = useState<ErrorKind>('retry');
   const [doneLabel, setDoneLabel] = useState('');
   const [paused, setPaused] = useState(false);
+  const status = useRecorderStatus(recorder, phase === 'recording');
+  // True once record() ran: the recorder can't be queried while it's still preparing.
+  const started = useRef(false);
   const cancelled = useRef(false);
   // Loudest level heard this take; null when the platform reports no metering.
   const peakDb = useRef<number | null>(null);
@@ -116,6 +117,7 @@ export function DictationSheet({
       await prepareWithTimeout(recorder.prepareToRecordAsync());
       if (cancelled.current) return;
       recorder.record();
+      started.current = true;
       haptics.impact('medium');
       setPhase('recording');
     } catch (error) {
@@ -133,7 +135,8 @@ export function DictationSheet({
 
   const release = useCallback(async () => {
     try {
-      if (recorder.getStatus().isRecording) await recorder.stop();
+      if (started.current && recorder.getStatus().isRecording) await recorder.stop();
+      started.current = false;
     } catch {
       // Already stopped.
     }

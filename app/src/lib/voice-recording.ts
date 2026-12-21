@@ -1,4 +1,5 @@
-import { AudioQuality, IOSOutputFormat, type RecordingOptions } from 'expo-audio';
+import { AudioQuality, IOSOutputFormat, type AudioRecorder, type RecordingOptions } from 'expo-audio';
+import { useEffect, useState } from 'react';
 import { Platform } from 'react-native';
 
 /*
@@ -76,4 +77,34 @@ export function prepareWithTimeout(prepare: Promise<void>): Promise<void> {
       }
     );
   });
+}
+
+export interface RecorderStatus {
+  isRecording: boolean;
+  durationMillis: number;
+  metering?: number;
+}
+
+const IDLE: RecorderStatus = { isRecording: false, durationMillis: 0 };
+
+/**
+ * The recorder's level and duration, read only while `live` (recording,
+ * paused included). expo-audio's `useAudioRecorderState` polls
+ * `getStatus()` all the time, and that call is synchronous: while
+ * `prepareToRecordAsync` holds the recorder (on the iOS Simulator CoreAudio
+ * can hold it forever) every poll blocks the JS thread, so the whole app
+ * froze on "Getting the mic ready…" and the prepare timeout never fired.
+ */
+export function useRecorderStatus(recorder: AudioRecorder, live: boolean, intervalMs = 80): RecorderStatus {
+  const [status, setStatus] = useState<RecorderStatus>(IDLE);
+  useEffect(() => {
+    if (!live) return;
+    const timer = setInterval(() => {
+      const current = recorder.getStatus();
+      setStatus({ isRecording: current.isRecording, durationMillis: current.durationMillis, metering: current.metering });
+    }, intervalMs);
+    return () => clearInterval(timer);
+  }, [recorder, live, intervalMs]);
+  // Out of the recording phase the last reading stays (a paused clock), but it isn't live.
+  return live || !status.isRecording ? status : { ...status, isRecording: false };
 }
