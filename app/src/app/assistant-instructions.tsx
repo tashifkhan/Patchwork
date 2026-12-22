@@ -1,5 +1,5 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { Stack, router } from 'expo-router';
+import { Stack, router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { Pressable } from 'react-native';
 import Animated, { FadeIn } from 'react-native-reanimated';
@@ -10,30 +10,65 @@ import { KeyboardScrollView } from '@/components/ui/keyboard';
 import { SheetSurface } from '@/components/ui/sheet-surface';
 import { haptics } from '@/lib/haptics';
 import { withAlpha } from '@/lib/theme';
-import { useSettingsStore } from '@/stores/settings-store';
+import { useAssistantInstructions, type AssistantScope } from '@/stores/settings-store';
 import { Text, TextInput, View } from '@/tw';
 
 /** Long enough for a dozen rules, short enough to keep every prompt cheap. */
 const MAX_LENGTH = 1500;
 
-/** One-tap starters. Each adds a line; a line already there greys out. */
-const IDEAS: { label: string; line: string; icon: React.ComponentProps<typeof MaterialCommunityIcons>['name'] }[] = [
-  { label: 'Bugs go to me', line: 'Assign new bugs to me.', icon: 'bug-outline' },
-  { label: 'Crashes are High', line: 'Crashes and data loss are High priority.', icon: 'alert-octagon-outline' },
-  { label: 'Active sprint', line: 'Put new issues in the active sprint.', icon: 'run-fast' },
-  { label: 'Checklist descriptions', line: 'Write descriptions as a short checklist of acceptance criteria.', icon: 'format-list-checks' },
-  { label: 'Split big work', line: 'Split anything bigger than a day into sub-tasks.', icon: 'file-tree-outline' },
-  { label: 'Label the platform', line: 'Label issues with the platform: android, ios or web.', icon: 'tag-outline' },
-];
+type Idea = { label: string; line: string; icon: React.ComponentProps<typeof MaterialCommunityIcons>['name'] };
+
+/** Each assistant's wording and one-tap starters. Each starter adds a line; a line already there greys out. */
+const SCOPES: Record<AssistantScope, { subtitle: string; placeholder: string; promise: string; ideas: Idea[] }> = {
+  todos: {
+    subtitle: 'The to-do assistant follows these on every request',
+    placeholder: 'e.g. New to-dos go in Inbox.\nI work 10:00 to 18:00 on weekdays.',
+    promise: 'Instructions shape the plan the assistant drafts. You still review every change before it touches your to-dos.',
+    ideas: [
+      { label: 'Short titles', line: 'Keep to-do titles under six words; put details in the notes.', icon: 'format-title' },
+      { label: 'Work hours', line: 'I work 10:00 to 18:00 on weekdays. Schedule work inside those hours.', icon: 'briefcase-clock-outline' },
+      { label: 'No weekends', line: "Don't schedule anything on Saturday or Sunday.", icon: 'calendar-weekend-outline' },
+      { label: 'Tag errands', line: 'Tag shopping and errands with #errand.', icon: 'tag-outline' },
+      { label: 'Morning reminders', line: 'Set reminders for 09:00 on the due day.', icon: 'bell-outline' },
+      { label: 'Break it down', line: 'Give anything bigger than an hour a checklist of steps.', icon: 'format-list-checks' },
+    ],
+  },
+  jira: {
+    subtitle: 'The Jira assistant follows these on every request, on every board',
+    placeholder: 'e.g. Assign new bugs to me.\nKeep summaries under eight words.',
+    promise: 'Instructions shape the plan the assistant drafts. You still review every change before it reaches Jira.',
+    ideas: [
+      { label: 'Bugs go to me', line: 'Assign new bugs to me.', icon: 'bug-outline' },
+      { label: 'Crashes are High', line: 'Crashes and data loss are High priority.', icon: 'alert-octagon-outline' },
+      { label: 'Active sprint', line: 'Put new issues in the active sprint.', icon: 'run-fast' },
+      { label: 'Checklist descriptions', line: 'Write descriptions as a short checklist of acceptance criteria.', icon: 'format-list-checks' },
+      { label: 'Split big work', line: 'Split anything bigger than a day into sub-tasks.', icon: 'file-tree-outline' },
+      { label: 'Label the platform', line: 'Label issues with the platform: android, ios or web.', icon: 'tag-outline' },
+    ],
+  },
+  deck: {
+    subtitle: 'The Deck assistant follows these on every request, on every board',
+    placeholder: 'e.g. New cards go in To do.\nWrite descriptions as a checklist.',
+    promise: 'Instructions shape the plan the assistant drafts. You still review every change before it reaches Deck.',
+    ideas: [
+      { label: 'New cards on top', line: 'Put new cards at the top of their column.', icon: 'arrow-collapse-up' },
+      { label: 'Checklist descriptions', line: 'Write card descriptions as a short checklist.', icon: 'format-list-checks' },
+      { label: 'Due in a week', line: 'Give new cards a due date one week out unless I say otherwise.', icon: 'calendar-clock' },
+      { label: 'Short titles', line: 'Keep card titles under six words.', icon: 'format-title' },
+    ],
+  },
+};
 
 /**
- * Custom instructions for the board assistant: standing rules the AI reads
- * before every request, on every board. Saved on this device.
+ * Custom instructions for one assistant (to-dos, Jira or Deck): standing
+ * rules the AI reads before every request. Saved on this device.
  */
 export default function AssistantInstructionsScreen() {
   const { colors } = useTheme();
-  const saved = useSettingsStore((state) => state.assistantInstructions);
-  const save = useSettingsStore((state) => state.setAssistantInstructions);
+  const params = useLocalSearchParams<{ scope?: string }>();
+  const scope: AssistantScope = params.scope === 'todos' || params.scope === 'deck' ? params.scope : 'jira';
+  const copy = SCOPES[scope];
+  const [saved, save] = useAssistantInstructions(scope);
   const [text, setText] = useState(saved);
   const [focused, setFocused] = useState(false);
   const dirty = text.trim() !== saved.trim();
@@ -54,7 +89,7 @@ export default function AssistantInstructionsScreen() {
   }
 
   return (
-    <SheetSurface title="Custom instructions" subtitle="The assistant follows these on every request, on every board">
+    <SheetSurface title="Custom instructions" subtitle={copy.subtitle}>
       <Stack.Screen options={{ title: 'Custom instructions' }} />
       <KeyboardScrollView
         className="flex-1"
@@ -86,7 +121,7 @@ export default function AssistantInstructionsScreen() {
             onBlur={() => setFocused(false)}
             multiline
             textAlignVertical="top"
-            placeholder={'e.g. Assign new bugs to me.\nKeep summaries under eight words.'}
+            placeholder={copy.placeholder}
             placeholderTextColor={colors.text3}
             accessibilityLabel="Custom instructions"
             style={{ minHeight: 168, maxHeight: 320, fontSize: 16, lineHeight: 24, color: colors.text, paddingTop: 6, paddingHorizontal: 0 }}
@@ -107,7 +142,7 @@ export default function AssistantInstructionsScreen() {
         <View style={{ gap: 12 }}>
           <Text style={{ fontSize: 14, fontWeight: '500', color: colors.text2, paddingHorizontal: 4 }}>Ideas</Text>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-            {IDEAS.map((idea) => {
+            {copy.ideas.map((idea) => {
               const used = text.includes(idea.line);
               return (
                 <Pressable
@@ -150,7 +185,7 @@ export default function AssistantInstructionsScreen() {
           style={{ gap: 12, padding: 16, borderRadius: 20, backgroundColor: colors.surfaceContainer }}>
           <MaterialCommunityIcons name="shield-check-outline" size={20} color={colors.text2} style={{ marginTop: 1 }} />
           <Text style={{ flex: 1, fontSize: 14, lineHeight: 20, color: colors.text2 }}>
-            Instructions shape the plan the assistant drafts. You still review every change before it reaches Jira.
+            {copy.promise}
           </Text>
         </View>
 
