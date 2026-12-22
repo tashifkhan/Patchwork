@@ -16,7 +16,7 @@ import { useSettingsStore } from '@/stores/settings-store';
 type Attachment = { kind: 'image' | 'audio'; mimeType: string; data: string };
 
 /** Tags each request in RelayRoom's Usage view. */
-type Feature = 'draft' | 'refine' | 'photo-import' | 'dictation' | 'brain-dump' | 'board-assistant';
+type Feature = 'draft' | 'refine' | 'photo-import' | 'dictation' | 'brain-dump' | 'board-assistant' | 'assistant';
 
 /** Voice notes are short; this keeps the request well under provider inline limits. */
 const MAX_AUDIO_BYTES = 15 * 1024 * 1024;
@@ -124,6 +124,14 @@ export async function readImageAttachment(uri: string, mimeType: string): Promis
  */
 export function generateBoardAssistantJson(prompt: string, attachment?: Attachment): Promise<string> {
   return generateModelJson(prompt, attachment, 'board-assistant');
+}
+
+/**
+ * One round of an assistant chat (see `@/features/assistant/engine`). The
+ * reply must be an object with an `actions` or `lookups` array.
+ */
+export function generateAssistantJson(prompt: string, attachment?: Attachment): Promise<string> {
+  return generateModelJson(prompt, attachment, 'assistant');
 }
 
 export { localTimeContext };
@@ -580,7 +588,12 @@ function validateModelReply(text: string, feature: Feature, attachment?: Attachm
   } catch {
     throw new Error('Invalid JSON');
   }
-  if (feature === 'board-assistant') {
+  if (feature === 'assistant') {
+    const record = payload as { actions?: unknown; lookups?: unknown } | null;
+    if (!record || typeof record !== 'object' || (!Array.isArray(record.actions) && !Array.isArray(record.lookups))) {
+      throw new Error('Missing actions');
+    }
+  } else if (feature === 'board-assistant') {
     if (!payload || typeof payload !== 'object' || !Array.isArray((payload as { actions?: unknown }).actions)) {
       throw new Error('Missing actions');
     }
