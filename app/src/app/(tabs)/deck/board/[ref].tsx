@@ -321,9 +321,11 @@ export default function BoardScreen() {
   }
 
   const title = detail.summary?.title ?? (detail.isLoading ? '' : 'Board');
+  // Jira boards and Deck boards each have an assistant.
+  const canAsk = (source === 'jira' && detail.jira != null) || (source === 'deck' && detail.summary != null);
   // iOS 26+: while this Jira board has focus, the tab bar shows an "Ask about
   // this board" accessory, so the toolbar keeps only the menu.
-  const askTarget = BOTTOM_ACCESSORY && source === 'jira' && detail.jira != null && title ? title : null;
+  const askTarget = BOTTOM_ACCESSORY && canAsk && title ? title : null;
   const setAccessory = useBoardAccessoryStore((s) => s.setTarget);
   useFocusEffect(
     useCallback(() => {
@@ -400,7 +402,7 @@ export default function BoardScreen() {
         }}
       />
       <Stack.Toolbar placement="right">
-        {source === 'jira' && detail.jira && !BOTTOM_ACCESSORY ? (
+        {canAsk && !BOTTOM_ACCESSORY ? (
           <Stack.Toolbar.Button icon={aiIcon.sf} accessibilityLabel="Ask AI about this board" onPress={() => openAssistant()} />
         ) : null}
         <Stack.Toolbar.Menu icon="ellipsis" accessibilityLabel="Board options">
@@ -420,12 +422,12 @@ export default function BoardScreen() {
                 Reorder Columns
               </Stack.Toolbar.MenuAction>
             ) : null,
-            source === 'jira' && detail.jira ? (
+            canAsk ? (
               <Stack.Toolbar.MenuAction key="ask" icon={aiIcon.sf} onPress={() => openAssistant()}>
                 Ask AI
               </Stack.Toolbar.MenuAction>
             ) : null,
-            source === 'jira' && detail.jira ? (
+            canAsk ? (
               <Stack.Toolbar.MenuAction key="talk" icon="mic" onPress={() => openAssistant(true)}>
                 Talk to Board
               </Stack.Toolbar.MenuAction>
@@ -447,9 +449,9 @@ export default function BoardScreen() {
   // Android top bar (M3 Expressive small app bar): back, the board name as the
   // switcher, one highlighted action (the assistant) and an overflow menu.
   // Creating lives in the menu and in each column's Create row, so the title keeps the room.
-  // The + FAB carries New card / New issue (and Talk and Ask AI on Jira), so
+  // The + FAB carries New card / New issue, Talk and Ask AI, so
   // the overflow keeps only board housekeeping.
-  const aiFab = source === 'jira' && detail.jira != null;
+  const aiFab = canAsk;
   const overflow = [
     ...(source === 'deck' && detail.columns.length > 1
       ? [{ id: 'reorder', title: 'Reorder columns', image: require('../../../../../assets/symbols/swap_horiz.xml') }]

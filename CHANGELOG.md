@@ -2,6 +2,29 @@
 
 All notable changes to Patchwork. Versions follow semver, and each section is the source for that tag's GitHub release body.
 
+## [1.19.1] - 2026-12-23
+
+### Added
+
+- Nextcloud Deck boards get their own assistant. Ask it to add, edit, move or delete cards, or to add and rename stacks. As with Jira, nothing changes until you tap Apply.
+- The assistants can look things up before they answer. The to-do assistant searches your to-dos by text, date, list or tag, and checks your calendar, free time and GitHub issues. The board assistants search issues and cards. You see each look-up as it runs, and a "Looked at N things" line under the reply.
+- Attach to-dos, lists, GitHub issues, issues or cards to a message. Tap + in the message bar and choose Attach, then search and tick what the assistant should read.
+- The to-do assistant can set start dates and repeats, add and rename lists, and close or reopen GitHub issues.
+
+### Changed
+
+- Each assistant has its own custom instructions. Rules for your to-dos no longer apply on Jira or Deck boards, and the other way round.
+- The assistants send a short summary of your to-dos or board and fetch the rest on demand, so a large board no longer gets cut off at 150 issues.
+- Replies name to-dos, cards and issues by their titles.
+- The floating + buttons are a size smaller. Regular is 56, medium 64 and large 80.
+- On iOS, the + button is tinted Liquid Glass.
+
+### Fixed
+
+- On Android, picking a shape for the floating + button no longer leaves a rounded rectangle behind it.
+- On iOS, the assistant chat no longer slides under the header.
+- On iOS, dictation no longer freezes on "Getting the mic ready". If the mic doesn't start, you see an error after a few seconds.
+
 ## [1.19.0] - 2026-12-21
 
 ### Added

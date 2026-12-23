@@ -62,6 +62,10 @@ export interface ExtraPreferences {
   fabShape: FabShapeId;
   /** Android: M3 Expressive FAB size for the shaped buttons. */
   fabSize: FabSizeId;
+  /** Standing instructions for the to-do assistant. The Jira assistant's are `assistantInstructions`. */
+  todoAssistantInstructions: string;
+  /** Standing instructions for the Deck board assistant. */
+  deckAssistantInstructions: string;
 }
 
 export const DEFAULT_EXTRAS: ExtraPreferences = {
@@ -88,6 +92,8 @@ export const DEFAULT_EXTRAS: ExtraPreferences = {
   calendarZoom: 1,
   fabShape: DEFAULT_FAB_SHAPE,
   fabSize: DEFAULT_FAB_SIZE,
+  todoAssistantInstructions: '',
+  deckAssistantInstructions: '',
 };
 export type { GitHubIssueScope, GitHubIssueState } from '@/features/github/types';
 
@@ -143,7 +149,7 @@ interface SettingsState extends ExtraPreferences {
   jiraBoardViews: Record<string, string>;
   setJiraBoardView: (ref: string, viewKey: string) => void;
   setJiraIssueScope: (scope: JiraIssueScope) => void;
-  /** Standing instructions sent with every board assistant request. */
+  /** Standing instructions sent with every Jira assistant request. */
   assistantInstructions: string;
   setAssistantInstructions: (value: string) => void;
   /** Slack Lists followed for import, added by pasting their links. */
@@ -391,3 +397,21 @@ export const useSettingsStore = create<SettingsState>()(
     }
   )
 );
+
+/** Which assistant a set of custom instructions belongs to. */
+export type AssistantScope = 'todos' | 'jira' | 'deck';
+
+/** One assistant's custom instructions, and a setter. */
+export function useAssistantInstructions(scope: AssistantScope): [string, (value: string) => void] {
+  const value = useSettingsStore((state) =>
+    scope === 'todos' ? state.todoAssistantInstructions : scope === 'deck' ? state.deckAssistantInstructions : state.assistantInstructions
+  );
+  const setExtras = useSettingsStore((state) => state.setExtras);
+  const setJira = useSettingsStore((state) => state.setAssistantInstructions);
+  const set = (next: string) => {
+    if (scope === 'todos') setExtras({ todoAssistantInstructions: next });
+    else if (scope === 'deck') setExtras({ deckAssistantInstructions: next });
+    else setJira(next);
+  };
+  return [value, set];
+}

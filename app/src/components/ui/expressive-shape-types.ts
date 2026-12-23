@@ -79,11 +79,11 @@ export type FabSizeId = 'regular' | 'medium' | 'large';
 
 export const DEFAULT_FAB_SIZE: FabSizeId = 'medium';
 
-/** M3 Expressive FAB sizes: container, resting corner radius and icon, in dp. */
+/** FAB sizes: container, resting corner radius and icon, in dp. Kept compact so the button covers less of the list. */
 export const FAB_SIZES: Record<FabSizeId, { label: string; size: number; corner: number; icon: number }> = {
   regular: { label: 'Regular', size: 56, corner: 16, icon: 24 },
-  medium: { label: 'Medium', size: 80, corner: 20, icon: 28 },
-  large: { label: 'Large', size: 96, corner: 28, icon: 36 },
+  medium: { label: 'Medium', size: 64, corner: 18, icon: 26 },
+  large: { label: 'Large', size: 80, corner: 20, icon: 28 },
 };
 
 export function fabSize(value: unknown) {

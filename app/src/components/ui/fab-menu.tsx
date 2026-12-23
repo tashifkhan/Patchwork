@@ -149,9 +149,12 @@ export function FabMenu({
   }));
   const scrimStyle = useAnimatedStyle(() => ({ opacity: 1 - 0.6 * back.value }));
 
+  // A shaped FAB clears the container's fill and corners every frame:
+  // Reanimated keeps props an animated style set earlier, so after switching
+  // from Standard to a shape the old rounded square would stay behind it.
   const toggleStyle = useAnimatedStyle(() =>
     shape
-      ? {}
+      ? { borderRadius: 0, backgroundColor: 'transparent' }
       : {
           borderRadius: interpolate(progress.value - 0.4 * back.value, [0, 1], [corner, FAB / 2], 'clamp'),
           backgroundColor: interpolateColor(progress.value - 0.4 * back.value, [0, 1], [restFill, openFill]),

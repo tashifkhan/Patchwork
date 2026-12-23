@@ -7,6 +7,7 @@ import { useLiquidGlass } from '@/components/ui/glass-surface';
 import { MenuView } from '@/components/ui/menu';
 import { haptics } from '@/lib/haptics';
 import { useTabBarFabOffset } from '@/lib/tab-bar';
+import { withAlpha } from '@/lib/theme';
 
 import type { FabMenuItem } from './fab-menu';
 
@@ -43,7 +44,12 @@ export function FabMenu({
         onPressAction={({ nativeEvent }) => items.find((item) => item.key === nativeEvent.event)?.onPress()}>
         <View accessible accessibilityRole="button" accessibilityLabel={accessibilityLabel}>
           {glass ? (
-            <GlassView isInteractive glassEffectStyle="regular" tintColor={colors.accent} colorScheme={scheme} style={circle}>
+            <GlassView
+              isInteractive
+              glassEffectStyle="regular"
+              tintColor={withAlpha(colors.accent, 0.55)}
+              colorScheme={scheme}
+              style={circle}>
               {plus}
             </GlassView>
           ) : (
