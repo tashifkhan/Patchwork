@@ -19,15 +19,15 @@ import {
   type JiraBoardDetail,
   type JiraIssueType,
 } from '@/api/jira';
-import { generateBoardAssistantJson, localTimeContext, readAudioAttachment, readImageAttachment } from '@/features/ai/generate-tasks';
+import { generateAssistantJson, localTimeContext, readAudioAttachment, readImageAttachment } from '@/features/ai/generate-tasks';
+import { runAssistantLoop, type AssistantTurn, type LookupRecord } from '@/features/assistant/engine';
 import type { JiraCredentials } from '@/lib/credentials-types';
 
+import { jiraDomain } from './domain';
 import {
   actionKeys,
-  buildBoardAssistantPrompt,
-  parseBoardPlan,
+  parseBoardActions,
   type AssigneeRef,
-  type AssistantTurn,
   type BoardAction,
   type BoardAssistantContext,
 } from './plan';
@@ -62,47 +62,54 @@ export interface AssistantAnswer {
   reply: string;
   actions: StagedAction[];
   dropped: string[];
+  lookups: LookupRecord[];
 }
 
 let nextId = 0;
 const stagedId = () => `act-${Date.now().toString(36)}-${(nextId += 1)}`;
 
 /**
- * Ask the AI ladder for a plan from a typed request or a voice note, check
- * it against the board, and look up the people, priorities and issue types
- * it names. Nothing in Jira changes here.
+ * Ask the AI ladder for a plan from a typed request, a photo or a voice
+ * note. The model sees the board's shape and looks issues up as it needs
+ * them (see the engine). Then the plan is checked against the board and the
+ * people, priorities and issue types it names are looked up. Nothing in
+ * Jira changes here.
  */
 export async function askBoardAssistant(input: {
   credentials: JiraCredentials;
   context: BoardAssistantContext;
   request: { text: string; image?: { uri: string; mimeType: string } } | { audioUri: string; mimeType: string };
+  attached: string[];
   history: AssistantTurn[];
   current: BoardAction[];
   /** Saved custom instructions, sent with every request. */
   instructions?: string;
+  onLookup?: (record: LookupRecord) => void;
 }): Promise<AssistantAnswer> {
-  const typed = 'text' in input.request ? input.request.text : undefined;
-  const prompt = buildBoardAssistantPrompt({
-    context: input.context,
-    timeContext: localTimeContext(),
-    request: typed,
-    history: input.history,
-    current: input.current,
-    image: 'image' in input.request && input.request.image != null,
-    instructions: input.instructions,
-  });
-  const attachment =
+  const voice = 'audioUri' in input.request;
+  const media =
     'audioUri' in input.request
       ? await readAudioAttachment(input.request.audioUri, input.request.mimeType)
       : input.request.image
         ? await readImageAttachment(input.request.image.uri, input.request.image.mimeType)
         : undefined;
-  const json = await generateBoardAssistantJson(prompt, attachment);
-  const plan = parseBoardPlan(json, input.context);
+  const result = await runAssistantLoop({
+    domain: jiraDomain,
+    env: { context: input.context, credentials: input.credentials },
+    timeContext: localTimeContext(),
+    request: 'text' in input.request ? { text: input.request.text, image: !!input.request.image } : { voice: true },
+    attached: input.attached,
+    history: input.history,
+    current: input.current,
+    instructions: input.instructions,
+    onLookup: input.onLookup,
+    generate: (prompt, round) => generateAssistantJson(prompt, voice && round > 0 ? undefined : media),
+  });
   // No speech heard: no plan, whatever else the model wrote.
-  if (!typed && !plan.transcript) return { transcript: '', reply: '', actions: [], dropped: [] };
+  if (voice && !result.transcript) return { transcript: '', reply: '', actions: [], dropped: [], lookups: result.lookups };
+  const plan = parseBoardActions(result.actions, input.context);
   const actions = await prepareActions(input.credentials, input.context, plan.actions);
-  return { transcript: typed ?? plan.transcript, reply: plan.reply, actions, dropped: plan.dropped };
+  return { transcript: result.transcript, reply: result.reply, actions, dropped: plan.dropped, lookups: result.lookups };
 }
 
 /** Look up names the plan uses. Lookups that fail block just that action. */

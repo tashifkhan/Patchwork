@@ -2,10 +2,13 @@ import { describe, expect, test } from 'bun:test';
 
 import type { JiraBoard, JiraBoardDetail } from '@/api/jira';
 
+import { buildAssistantPrompt } from '@/features/assistant/engine';
+import type { JiraCredentials } from '@/lib/credentials-types';
+
+import { jiraDomain, type JiraEnv } from './domain';
 import {
   actionKeys,
   boardAssistantContext,
-  buildBoardAssistantPrompt,
   describeAction,
   matchColumn,
   matchSprint,
@@ -47,6 +50,7 @@ const detail: JiraBoardDetail = {
 };
 
 const context = boardAssistantContext(board, detail, { accountId: 'u-me', displayName: 'Me' });
+const env: JiraEnv = { context, credentials: {} as JiraCredentials };
 
 describe('board assistant context', () => {
   test('carries columns, sprints, issues and people', () => {
@@ -57,19 +61,24 @@ describe('board assistant context', () => {
     expect(context.people).toEqual([{ accountId: 'u-priya', displayName: 'Priya Shah' }]);
   });
 
-  test('the prompt marks voice requests and includes the plan being edited', () => {
-    const voice = buildBoardAssistantPrompt({ context, timeContext: 'now', history: [], current: [] });
-    expect(voice).toContain('spoke (the attached voice note)');
-    const followUp = buildBoardAssistantPrompt({
-      context,
-      timeContext: 'now',
-      request: 'also assign it to me',
-      history: [{ request: 'open NOVA-1', reply: 'Opening it.' }],
-      current: [{ type: 'open', keys: ['NOVA-1'] }],
+  test('the prompt carries the board shape, not its issues', () => {
+    const prompt = buildAssistantPrompt({
+      domain: jiraDomain, env, timeContext: 'now', request: 'what is open?', attached: [], history: [], current: [], lookups: [], final: false,
     });
-    expect(followUp).toContain('also assign it to me');
-    expect(followUp).toContain('Current plan');
-    expect(followUp).toContain('Earlier in this conversation');
+    expect(prompt).toContain('To Do | 1; In Progress | 0; Done | 0');
+    expect(prompt).toContain('Sprint 11 (id 11, active)');
+    expect(prompt).toContain('Priya Shah');
+    expect(prompt).not.toContain('Login crashes on Android');
+    expect(prompt).toContain('find_issues(');
+  });
+
+  test('look-up tools find issues by words and filters', async () => {
+    const tool = (name: string) => jiraDomain.tools.find((candidate) => candidate.name === name)!;
+    expect(await tool('find_issues').run({ query: 'android login' }, env)).toContain('NOVA-1 | Login crashes on Android | To Do');
+    expect(await tool('find_issues').run({ query: 'reproduce' }, env)).toContain('NOVA-1');
+    expect(await tool('issues_where').run({ assignee: 'priya', column: 'to do' }, env)).toContain('NOVA-1');
+    expect(await tool('issues_where').run({ assignee: 'me' }, env)).toBe('(none)');
+    expect(await tool('issues_where').run({ label: '#android' }, env)).toContain('#android');
   });
 });
 
@@ -166,19 +175,12 @@ describe('describing actions', () => {
   });
 
   test('the prompt carries custom instructions and notes an attached image', () => {
-    const prompt = buildBoardAssistantPrompt({
-      context,
-      timeContext: 'now',
-      request: 'log this',
-      history: [],
-      current: [],
-      image: true,
-      instructions: '  Assign new bugs to me.\n',
-    });
+    const base = { domain: jiraDomain, env, timeContext: 'now', request: 'log this', attached: [], history: [], current: [], lookups: [], final: false };
+    const prompt = buildAssistantPrompt({ ...base, image: true, instructions: '  Assign new bugs to me.\n' });
     expect(prompt).toContain('custom instructions');
     expect(prompt).toContain('<<<\nAssign new bugs to me.\n>>>');
     expect(prompt).toContain('They attached an image');
-    const plain = buildBoardAssistantPrompt({ context, timeContext: 'now', request: 'x', history: [], current: [], instructions: '   ' });
+    const plain = buildAssistantPrompt({ ...base, instructions: '   ' });
     expect(plain).not.toContain('custom instructions');
     expect(plain).not.toContain('attached an image');
   });
