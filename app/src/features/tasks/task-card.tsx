@@ -1,5 +1,5 @@
 import { parseDate } from '@/lib/format';
-import { MaterialCommunityIcons } from '@expo/vector-icons';
+import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { DateTimePicker } from '@expo/ui/community/datetime-picker';
 import { router } from 'expo-router';
 import { useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react';

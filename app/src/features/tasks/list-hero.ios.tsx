@@ -1,4 +1,4 @@
-import { MaterialCommunityIcons } from '@expo/vector-icons';
+import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { Button, Divider, HStack, Host, Image, Menu, Section, Text as SwiftText } from '@expo/ui/swift-ui';
 import { font, foregroundStyle, lineLimit } from '@expo/ui/swift-ui/modifiers';
 import type { SFSymbol } from 'expo-symbols';

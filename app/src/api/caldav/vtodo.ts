@@ -371,9 +371,11 @@ interface LocalDateParts {
   second: number;
 }
 
-function localTimeInZoneToIso(parts: LocalDateParts, timeZone: string) {
-  try {
-    const formatter = new Intl.DateTimeFormat('en-CA', {
+const zoneFormatters = new Map<string, Intl.DateTimeFormat>();
+function zoneFormatter(timeZone: string) {
+  let formatter = zoneFormatters.get(timeZone);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat('en-CA', {
       timeZone,
       year: 'numeric',
       month: '2-digit',
@@ -383,6 +385,14 @@ function localTimeInZoneToIso(parts: LocalDateParts, timeZone: string) {
       second: '2-digit',
       hourCycle: 'h23',
     });
+    zoneFormatters.set(timeZone, formatter);
+  }
+  return formatter;
+}
+
+function localTimeInZoneToIso(parts: LocalDateParts, timeZone: string) {
+  try {
+    const formatter = zoneFormatter(timeZone);
     const desired = Date.UTC(
       parts.year,
       parts.month - 1,

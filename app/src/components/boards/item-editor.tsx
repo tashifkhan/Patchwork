@@ -1,4 +1,4 @@
-import { MaterialCommunityIcons } from '@expo/vector-icons';
+import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { Image } from 'expo-image';
 import { DateTimePicker } from '@expo/ui/community/datetime-picker';
 import { Children, isValidElement, useState, type ReactNode } from 'react';
