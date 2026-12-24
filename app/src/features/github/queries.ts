@@ -7,7 +7,6 @@ import {
   fetchSingleGitHubIssue,
   reopenGitHubIssue,
   updateGitHubIssue,
-  validatePublicGitHubRepo,
 } from '@/api/github';
 import type {
   GitHubIssue,
@@ -134,13 +133,6 @@ export function useGitHubIssue(repo?: string, issueNumber?: number) {
       connection.status !== 'refreshing' &&
       connection.status !== 'expired',
     retry: githubRetry,
-  });
-}
-
-export function useValidatePublicGitHubRepo() {
-  return useMutation({
-    mutationFn: ({ fullName, signal }: { fullName: string; signal?: AbortSignal }) =>
-      validatePublicGitHubRepo(fullName, signal),
   });
 }
 

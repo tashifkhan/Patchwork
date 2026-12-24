@@ -157,17 +157,6 @@ export async function getGeminiApiKey(): Promise<string | null> {
   return getAiApiKey('google');
 }
 
-export async function saveGeminiApiKey(apiKey: string): Promise<void> {
-  await saveAiApiKey('google', apiKey);
-}
-
-export async function clearGeminiApiKey(): Promise<void> {
-  await Promise.all([
-    SecureStore.deleteItemAsync(KEYS.geminiApiKey, OPTIONS),
-    clearAiApiKey('google'),
-  ]);
-}
-
 export async function getAiApiKey(providerId: AiProviderId): Promise<string | null> {
   const value = await SecureStore.getItemAsync(aiKeyName(providerId), OPTIONS);
   if (value || providerId !== 'google') return value;

@@ -60,22 +60,6 @@ function SkeletonRow({ widthPct }: { widthPct: `${number}%` }) {
   );
 }
 
-function SkeletonCard() {
-  return (
-    <View
-      className="gap-3 rounded-2xl p-4"
-      style={{ backgroundColor: 'transparent' }}>
-      <ShimmerBlock width="40%" height={11} radius={6} />
-      <ShimmerBlock width="90%" height={16} radius={8} />
-      <ShimmerBlock width="70%" height={12} radius={6} />
-      <View className="flex-row gap-2 pt-1">
-        <ShimmerBlock width={64} height={22} radius={11} />
-        <ShimmerBlock width={52} height={22} radius={11} />
-      </View>
-    </View>
-  );
-}
-
 function SkeletonSection({ rows }: { rows: `${number}%`[] }) {
   return (
     <View className="pt-5">
@@ -107,48 +91,6 @@ export function TaskListSkeleton() {
       </View>
       <SkeletonSection rows={['85%', '72%', '58%']} />
       <SkeletonSection rows={['78%', '64%']} />
-    </View>
-  );
-}
-
-/** Kanban / board list placeholder. */
-export function BoardListSkeleton() {
-  return (
-    <View className="gap-4 pb-8 pt-2">
-      <View className="flex-row gap-2">
-        <ShimmerBlock width={96} height={34} radius={17} />
-        <ShimmerBlock width={88} height={34} radius={17} />
-        <ShimmerBlock width={72} height={34} radius={17} />
-      </View>
-      <View className="gap-3">
-        <SkeletonCard />
-        <SkeletonCard />
-        <SkeletonCard />
-      </View>
-    </View>
-  );
-}
-
-/** Settings / detail page placeholder. */
-export function SettingsSkeleton() {
-  return (
-    <View className="gap-4 px-1 pt-2">
-      <View className="items-center gap-3 py-6">
-        <ShimmerBlock width={80} height={80} radius={40} />
-        <ShimmerBlock width={140} height={16} radius={8} />
-        <ShimmerBlock width={100} height={12} radius={6} />
-      </View>
-      <View className="gap-2 rounded-3xl p-2">
-        {[0, 1, 2].map((i) => (
-          <View key={i} className="flex-row items-center gap-3 px-2 py-3">
-            <ShimmerBlock width={44} height={44} radius={22} />
-            <View className="flex-1 gap-2">
-              <ShimmerBlock width="60%" height={14} radius={7} />
-              <ShimmerBlock width="40%" height={11} radius={6} />
-            </View>
-          </View>
-        ))}
-      </View>
     </View>
   );
 }
