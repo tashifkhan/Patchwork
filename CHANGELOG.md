@@ -2,6 +2,29 @@
 
 All notable changes to Patchwork. Versions follow semver, and each section is the source for that tag's GitHub release body.
 
+## [Unreleased]
+
+### Added
+
+- Assistants keep working when you leave the chat. Go back, switch tabs or leave the app: the to-do, Jira and Deck assistants carry on, and several can run at once. A pill beside the + button shows what one is doing and what it came back with. Tap it to return.
+- On Android, a notification shows the assistant's progress while Patchwork is closed. On both platforms, another tells you when it's done. iOS gives a closed app about 30 seconds, and a request it cuts off is sent again when you come back.
+- Assistant history. Every request, reply, look-up and change is kept on this device, with whether it was applied. Open it from the clock button in any assistant, or Settings > AI import. Removing a Jira account deletes the history for its boards.
+- Stop a request while the assistant is thinking. Your words go back in the message bar.
+- A failed voice request or spoken brain dump can be sent again without recording it again.
+
+### Changed
+
+- Brain dumps keep sorting after you close the sheet, and the to-dos they find wait on that day's page until you add them.
+- Typing in a long brain dump history no longer rewrites every saved day on each keystroke.
+- The Tasks list redraws less, boards scroll with less work, and widgets update only when their data changes.
+- The app is about 2.9 MB smaller before compression, and loads the AI libraries when you first use them instead of at launch.
+
+### Fixed
+
+- On Android, sorting a brain dump opens the review in front of the sheet instead of behind it.
+- Fixing a typo in a sorted brain dump no longer sorts the whole page again and duplicates its to-dos.
+- To-dos found in a brain dump are no longer lost if you leave the review.
+
 ## [1.19.1] - 2026-12-23
 
 ### Added

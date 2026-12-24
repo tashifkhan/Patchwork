@@ -85,6 +85,7 @@ export async function askBoardAssistant(input: {
   /** Saved custom instructions, sent with every request. */
   instructions?: string;
   onLookup?: (record: LookupRecord) => void;
+  signal?: AbortSignal;
 }): Promise<AssistantAnswer> {
   const voice = 'audioUri' in input.request;
   const media =
@@ -103,7 +104,8 @@ export async function askBoardAssistant(input: {
     current: input.current,
     instructions: input.instructions,
     onLookup: input.onLookup,
-    generate: (prompt, round) => generateAssistantJson(prompt, voice && round > 0 ? undefined : media),
+    signal: input.signal,
+    generate: (prompt, round) => generateAssistantJson(prompt, voice && round > 0 ? undefined : media, input.signal),
   });
   // No speech heard: no plan, whatever else the model wrote.
   if (voice && !result.transcript) return { transcript: '', reply: '', actions: [], dropped: [], lookups: result.lookups };

@@ -34,6 +34,7 @@ export async function askDeckAssistant(input: {
   current: DeckAction[];
   instructions?: string;
   onLookup?: (record: LookupRecord) => void;
+  signal?: AbortSignal;
 }): Promise<{ transcript: string; reply: string; actions: StagedDeckAction[]; dropped: string[]; lookups: LookupRecord[] }> {
   const voice = 'audioUri' in input.request;
   const media =
@@ -52,7 +53,8 @@ export async function askDeckAssistant(input: {
     current: input.current,
     instructions: input.instructions,
     onLookup: input.onLookup,
-    generate: (prompt, round) => generateAssistantJson(prompt, voice && round > 0 ? undefined : media),
+    signal: input.signal,
+    generate: (prompt, round) => generateAssistantJson(prompt, voice && round > 0 ? undefined : media, input.signal),
   });
   if (voice && !result.transcript) return { transcript: '', reply: '', actions: [], dropped: [], lookups: result.lookups };
   const plan = parseDeckActions(result.actions, input.env.context);

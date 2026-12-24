@@ -1,10 +1,11 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { router } from 'expo-router';
-import { useMemo, useRef } from 'react';
+import { useMemo } from 'react';
 
 import type { DeckBoardDetail } from '@/api/types';
-import { AssistantChat, type AssistantAdapter } from '@/components/assistant/assistant-chat';
+import { AssistantChat } from '@/components/assistant/assistant-chat';
 import { rows } from '@/features/assistant/engine';
+import type { AssistantAdapter, Snapshot } from '@/features/assistant/types';
 import { queryKeys } from '@/lib/query-client';
 
 import { cardRow } from './domain';
@@ -16,17 +17,20 @@ import { askDeckAssistant, describeAttachedCard, runDeckAction, type StagedDeckA
  * delete cards, and add or rename columns. It sees the columns and what's
  * overdue, and looks cards up as it needs them.
  */
-export function DeckAssistantChat({ boardId, boardTitle, detail, voice }: { boardId: number; boardTitle: string; detail: DeckBoardDetail; voice: boolean }) {
+export function DeckAssistantChat({ boardRef, boardId, boardTitle, detail, voice }: { boardRef: string; boardId: number; boardTitle: string; detail: DeckBoardDetail; voice: boolean }) {
   const client = useQueryClient();
   const live = useMemo(() => deckAssistantContext(boardId, boardTitle, detail), [boardId, boardTitle, detail]);
-  const frozen = useRef<DeckAssistantContext | null>(null);
-  const context = () => frozen.current ?? live;
 
   function openCard(card: { id: number; stackId: number }) {
     router.push({ pathname: '/deck/card/[cardId]', params: { cardId: String(card.id), boardId: String(boardId), stackId: String(card.stackId) } });
   }
 
-  const adapter: AssistantAdapter<StagedDeckAction> = {
+  // A waiting plan keeps the board as it was asked about (`frozen`).
+  const adapterFor = (frozen: Snapshot<DeckAssistantContext>): AssistantAdapter<StagedDeckAction> => {
+    const context = () => frozen.current ?? live;
+    return {
+    key: `board:${boardRef}`,
+    href: `/deck/assistant/${encodeURIComponent(boardRef)}`,
     scope: 'deck',
     title: 'Deck assistant',
     subtitle: boardTitle,
@@ -45,9 +49,9 @@ export function DeckAssistantChat({ boardId, boardTitle, detail, voice }: { boar
     talkLabel: 'Talk to the board',
     thinking: 'Reading the board…',
     target: 'Deck',
-    async ask({ request, attached, history, current, instructions, onLookup }) {
+    async ask({ request, attached, history, current, instructions, onLookup, signal }) {
       if (!current.length) frozen.current = live;
-      return askDeckAssistant({ env: { context: context() }, request, attached, history, current: current.map((entry) => entry.action), instructions, onLookup });
+      return askDeckAssistant({ env: { context: context() }, request, attached, history, current: current.map((entry) => entry.action), instructions, onLookup, signal });
     },
     async apply(entry) {
       return runDeckAction(context(), entry);
@@ -96,7 +100,8 @@ export function DeckAssistantChat({ boardId, boardTitle, detail, voice }: { boar
       }
       return null;
     },
+    };
   };
 
-  return <AssistantChat adapter={adapter} autoListen={voice} />;
+  return <AssistantChat chatKey={`board:${boardRef}`} adapterFor={adapterFor} autoListen={voice} />;
 }

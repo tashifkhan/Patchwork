@@ -1,7 +1,7 @@
-import { MaterialCommunityIcons } from '@expo/vector-icons';
+import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { useQueryClient } from '@tanstack/react-query';
 import { Stack, router } from 'expo-router';
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { GlassView } from 'expo-glass-effect';
 import { Pressable, type TextInput as RNTextInput } from 'react-native';
 import Animated from 'react-native-reanimated';
@@ -9,6 +9,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { refineTasks } from '@/features/ai/generate-tasks';
 import { ApiError } from '@/api/error';
+import type { AiGeneratedTask } from '@/api/types';
 import { createTaskWithChecklist, type TaskCreationProgress } from '@/features/tasks/repository';
 import { StagedTaskCard } from '@/features/ai/staged-task-card';
 import { FIELD_CLEARANCE, KeyboardScrollView, useKeyboardLift } from '@/components/ui/keyboard';
@@ -22,9 +23,14 @@ import { collectAllTags } from '@/features/tasks/tags';
 import { queryKeys } from '@/lib/query-client';
 import { themedStackScreenOptions } from '@/lib/screen-options';
 import { useAiStagingStore } from '@/features/ai/ai-staging-store';
+import { useBrainDumpStore } from '@/stores/brain-dump-store';
 import { useSettingsStore } from '@/stores/settings-store';
 import { Text, TextInput, View } from '@/tw';
 import { AI_ICON as aiIcon } from '@/lib/ai-icon';
+
+function notCreated(staged: AiGeneratedTask[], created: Map<string, TaskCreationProgress>) {
+  return staged.filter((task, index) => !created.has(task.draft_id ?? `staged-${index}`));
+}
 
 export default function AiReviewScreen() {
   const { colors, scheme } = useTheme();
@@ -36,6 +42,12 @@ export default function AiReviewScreen() {
   const removeTask = useAiStagingStore((s) => s.removeTask);
   const setStaged = useAiStagingStore((s) => s.setStaged);
   const clear = useAiStagingStore((s) => s.clear);
+  const dumpDay = useAiStagingStore((s) => s.dumpDay);
+  const setDrafts = useBrainDumpStore((s) => s.setDrafts);
+  // Edits and removals of a brain dump's to-dos are kept with its page, so going back loses nothing.
+  useEffect(() => {
+    if (dumpDay) setDrafts(dumpDay, notCreated(staged, importProgressRef.current));
+  }, [dumpDay, staged, setDrafts]);
 
   const listsQuery = useTaskLists();
   const tasksQuery = useTasks();
@@ -69,7 +81,7 @@ export default function AiReviewScreen() {
         available_lists: lists,
         available_tags: [],
       });
-      setStaged(response.tasks);
+      setStaged(response.tasks, dumpDay);
       importProgressRef.current.clear();
       setInstruction('');
     } catch (error) {
@@ -127,6 +139,8 @@ export default function AiReviewScreen() {
         }
       }
 
+      // Anything already created must not come back as a draft.
+      if (dumpDay) setDrafts(dumpDay, notCreated(staged, importProgressRef.current));
       await queryClient.invalidateQueries({ queryKey: queryKeys.tasks });
       if (failures.length > 0) {
         setAlert({
