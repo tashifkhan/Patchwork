@@ -8,7 +8,7 @@ All notable changes to Patchwork. Versions follow semver, and each section is th
 
 - Syncing downloads only the lists that changed since the last time, on servers that say so. Pull down to download everything again.
 - Editing, ticking or reordering a to-do sends fewer requests, so reordering a long list finishes sooner.
-- Long lists show their first rows at once and add the rest over the next moments.
+- Long lists show their first rows before the rest are ready.
 - Completed shows 50 to-dos at a time, with a button for more.
 - The Tasks, New to-do, to-do, New issue and Calendar screens and the floating tab bar do less work each time something changes.
 - The offline copy is saved one list at a time, and only when that list changed. Very large accounts no longer risk outgrowing what Android can read back.
