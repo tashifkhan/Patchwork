@@ -1,4 +1,4 @@
-import type { MaterialCommunityIcons } from '@expo/vector-icons';
+import type MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import type { SFSymbol } from 'expo-symbols';
 
 type IconName = React.ComponentProps<typeof MaterialCommunityIcons>['name'];

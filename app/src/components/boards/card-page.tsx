@@ -1,4 +1,4 @@
-import { MaterialCommunityIcons } from '@expo/vector-icons';
+import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { type ReactNode, useState } from 'react';
 import { Pressable, TextInput } from 'react-native';
 import Animated, { useAnimatedStyle, withTiming } from 'react-native-reanimated';

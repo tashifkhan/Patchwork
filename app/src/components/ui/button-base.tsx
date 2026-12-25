@@ -1,7 +1,7 @@
 import { type ComponentProps, type ReactNode } from 'react';
 import { ActivityIndicator, Pressable, type StyleProp, type ViewStyle } from 'react-native';
 
-import { MaterialCommunityIcons } from '@expo/vector-icons';
+import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 
 import { useTheme } from '@/components/theme/context';
 import { haptics } from '@/lib/haptics';
