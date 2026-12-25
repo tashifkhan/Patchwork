@@ -1,5 +1,6 @@
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { SymbolView } from 'expo-symbols';
+import { useState } from 'react';
 import { Platform, Pressable } from 'react-native';
 
 import { useTheme } from '@/components/theme/context';
@@ -28,12 +29,18 @@ export function Section({
   children: React.ReactNode;
 }) {
   const { colors } = useTheme();
+  // Fades only when opened by hand; at launch the rows are simply there.
+  const [touched, setTouched] = useState(false);
+  const toggle = () => {
+    setTouched(true);
+    onToggle();
+  };
   if (Platform.OS === 'ios') {
     // Things: a bold sentence-case heading over a hairline, count in gray.
     return (
       <Animated.View layout={expandLayout()} style={{ paddingTop: 22 }}>
         <Pressable
-          onPress={onToggle}
+          onPress={toggle}
           accessibilityRole="button"
           accessibilityState={{ expanded: !collapsed }}
           accessibilityLabel={`${title}, ${count} items`}
@@ -50,7 +57,7 @@ export function Section({
           <View style={{ height: 0.5, backgroundColor: colors.separator }} />
         </Pressable>
         {collapsed ? null : (
-          <Animated.View entering={EXPAND_IN} exiting={COLLAPSE_OUT} style={{ paddingTop: 4 }}>
+          <Animated.View entering={touched ? EXPAND_IN : undefined} exiting={COLLAPSE_OUT} style={{ paddingTop: 4 }}>
             {children}
           </Animated.View>
         )}
@@ -60,7 +67,7 @@ export function Section({
   return (
     <Animated.View layout={expandLayout()} style={{ paddingTop: 16 }}>
       <Pressable
-        onPress={onToggle}
+        onPress={toggle}
         accessibilityRole="button"
         accessibilityState={{ expanded: !collapsed }}
         accessibilityLabel={`${title}, ${count} items`}
@@ -83,7 +90,7 @@ export function Section({
         </View>
       </Pressable>
       {collapsed ? null : (
-        <Animated.View entering={EXPAND_IN} exiting={COLLAPSE_OUT} style={{ paddingTop: 4 }}>
+        <Animated.View entering={touched ? EXPAND_IN : undefined} exiting={COLLAPSE_OUT} style={{ paddingTop: 4 }}>
           {children}
         </Animated.View>
       )}

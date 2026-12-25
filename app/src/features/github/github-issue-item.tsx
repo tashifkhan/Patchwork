@@ -2,7 +2,7 @@ import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { router } from 'expo-router';
 import { memo } from 'react';
 import { Platform, Pressable } from 'react-native';
-import Animated, { FadeIn, FadeOut, LinearTransition } from 'react-native-reanimated';
+import Animated, { FadeOut, LinearTransition } from 'react-native-reanimated';
 
 import type { GitHubIssue } from '@/api/types';
 import { useTheme } from '@/components/theme/context';
@@ -41,7 +41,6 @@ function GitHubIssueItemComponent({ issue, onToggle, showRepo = true, dimmed }: 
 
   return (
     <Animated.View
-      entering={FadeIn.duration(DURATION.medium1).easing(EASING.emphasizedDecelerate)}
       exiting={FadeOut.duration(DURATION.short4).easing(EASING.emphasizedAccelerate)}
       layout={LinearTransition.duration(DURATION.medium2).easing(EASING.emphasized)}>
       <View
