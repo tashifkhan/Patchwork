@@ -1,4 +1,4 @@
-import { MaterialCommunityIcons } from '@expo/vector-icons';
+import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { useRouter } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
 import { Fragment } from 'react';
@@ -281,6 +281,12 @@ export default function AiScreen() {
       </SettingsGroup>
 
       {/* Providers */}
+      <SettingsGroup
+        title="Assistants"
+        footer="Leave a chat while it works and it carries on.">
+        <SettingsRow icon="history" title="Assistant history" subtitle="Everything they did, kept on this device" onPress={() => router.push('/assistant-history')} showChevron />
+      </SettingsGroup>
+
       {!isWeb ? (
         <SettingsGroup
           title={

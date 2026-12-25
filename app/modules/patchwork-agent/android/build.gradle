@@ -1,0 +1,22 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'codes.tashhif.patchwork'
+version = '1.0.0'
+
+android {
+  namespace "expo.modules.patchworkagent"
+  defaultConfig {
+    versionCode 1
+    versionName "1.0.0"
+  }
+}
+
+dependencies {
+  // HeadlessJsTaskService: JS timers stop in the background unless a headless task runs.
+  implementation 'com.facebook.react:react-android'
+  // ServiceCompat.startForeground with a service type.
+  implementation 'androidx.core:core-ktx:1.13.1'
+}
