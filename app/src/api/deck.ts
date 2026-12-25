@@ -42,6 +42,16 @@ export async function fetchDeckBoard(boardId: number): Promise<DeckBoardDetail> 
   return target.client.getBoard(target.serverBoardId, boardId);
 }
 
+export async function fetchDeckHistory(boardId: number) {
+  const { client, serverBoardId } = await clientForBoard(boardId);
+  return client.history(serverBoardId);
+}
+
+export async function fetchDeckActivity(boardId: number, cardId?: number) {
+  const { client, serverBoardId } = await clientForBoard(boardId);
+  return client.activity(cardId === undefined ? 'deck_board' : 'deck_card', cardId ?? serverBoardId);
+}
+
 export async function createDeckBoard(payload: DeckBoardCreate): Promise<DeckBoard> {
   const clients = await allClients();
   const client = payload.account_id
@@ -156,6 +166,25 @@ class DeckClient {
   async getBoard(boardId: number, publicBoardId = boardId): Promise<DeckBoardDetail> {
     const stacks = await this.request<unknown[]>('GET', `/index.php/apps/deck/api/v1.0/boards/${boardId}/stacks`);
     return { board_id: publicBoardId, stacks: normalizeStacks(stacks) };
+  }
+
+  async history(boardId: number) {
+    const [archive, trash] = await Promise.allSettled([
+      this.request<DeckStack[]>('GET', `/index.php/apps/deck/api/v1.0/boards/${boardId}/stacks/archived`),
+      this.request<DeckCard[]>('GET', `/index.php/apps/deck/${boardId}/cards/deleted`),
+    ]);
+    return {
+      archived: archive.status === 'fulfilled' && Array.isArray(archive.value) ? archive.value : null,
+      deleted: trash.status === 'fulfilled' && Array.isArray(trash.value) ? trash.value : null,
+    };
+  }
+
+  async activity(objectType: 'deck_board' | 'deck_card', objectId: number) {
+    const response = await this.request<{ ocs?: { data?: { datetime: string; subject: string; object_id: number; object_type: string }[] } }>(
+      'GET', `/ocs/v2.php/apps/activity/api/v2/activity?format=json&object_type=${objectType}&object_id=${objectId}&limit=50`
+    );
+    if (!Array.isArray(response?.ocs?.data)) throw new Error('Deck activity unavailable.');
+    return response.ocs.data.filter((event) => event.object_type === objectType && Number(event.object_id) === objectId);
   }
 
   async createCard(payload: DeckCardCreate): Promise<DeckCard> {

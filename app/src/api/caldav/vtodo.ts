@@ -35,6 +35,7 @@ export function parseVtodo(calendarData: string, href: string, etag: string | nu
     description,
     markdown: description,
     completed: status === 'COMPLETED',
+    completed_at: status === 'COMPLETED' ? parseIcsDate(icsField(fields, 'COMPLETED')) : null,
     priority: parseOptionalInt(icsRaw(fields, 'PRIORITY')),
     due_at: dueAt,
     // A DTSTART equal to DUE only anchors a repeat; it isn't a time block.
@@ -100,7 +101,7 @@ export function updateVtodo(calendarData: string, patch: TaskUpdate) {
     const currentBlockStart = startNow && startNow !== parseIcsDate(icsField(before, 'DUE')) ? startNow : null;
     if (patch.title !== undefined) draft = setIcsField(draft, 'SUMMARY', patch.title);
     if (patch.markdown !== undefined) draft = setIcsField(draft, 'DESCRIPTION', patch.markdown);
-    if (patch.completed !== undefined) {
+    if (patch.completed !== undefined && (!patch.completed || icsRaw(before, 'STATUS')?.toUpperCase() !== 'COMPLETED')) {
       draft = setIcsField(draft, 'STATUS', patch.completed ? 'COMPLETED' : 'NEEDS-ACTION');
       draft = setIcsField(
         draft,

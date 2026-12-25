@@ -117,6 +117,9 @@ describe('assistant engine', () => {
 
   it('reads date ranges in local time', () => {
     const now = new Date(2026, 11, 22, 15, 0); // Tuesday
+    expect(readRange('last week', now)?.from?.getDate()).toBe(14);
+    expect(readRange('last month', now)?.to).toEqual(new Date(2026, 11, 1));
+    expect(readRange('last year', now)?.from).toEqual(new Date(2025, 0, 1));
     expect(readRange('today', now)?.from?.getDate()).toBe(22);
     expect(readRange('this week', now)?.from?.getDate()).toBe(21);
     expect(readRange('next week', now)?.from?.getDate()).toBe(28);

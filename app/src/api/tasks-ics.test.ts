@@ -87,3 +87,10 @@ test('folds long UTF-8 properties on create and update', () => {
   }
   expect(parseVtodo(changed, 'h', null, list)?.title).toBe(title + ' updated');
 });
+
+test('editing a completed CalDAV task preserves its completion date until reopened', () => {
+  const source = 'BEGIN:VCALENDAR\r\nBEGIN:VTODO\r\nSTATUS:COMPLETED\r\nCOMPLETED:20250102T120000Z\r\nLAST-MODIFIED:20260203T120000Z\r\nEND:VTODO\r\nEND:VCALENDAR\r\n';
+  const edited = updateVtodo(source, { title: 'New title', completed: true });
+  expect(parseVtodo(edited, 'h', null, list)?.completed_at).toBe('2025-01-02T12:00:00.000Z');
+  expect(parseVtodo(updateVtodo(edited, { completed: false }), 'h', null, list)?.completed_at).toBeNull();
+});

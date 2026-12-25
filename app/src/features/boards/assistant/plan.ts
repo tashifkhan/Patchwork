@@ -1,4 +1,4 @@
-import type { JiraBoard, JiraBoardDetail } from '@/api/jira';
+import type { JiraBoard, JiraBoardDetail, JiraIssueScope } from '@/api/jira';
 
 /**
  * The board assistant's plan: what the AI proposes to do on a Jira board,
@@ -50,6 +50,8 @@ export type BoardActionType = BoardAction['type'];
 
 /** What the board looks like, for the prompt and for checking the reply. */
 export interface BoardAssistantContext {
+  boardId: number;
+  scope: JiraIssueScope;
   boardName: string;
   projectKey?: string;
   hasSprints: boolean;
@@ -103,6 +105,8 @@ export function boardAssistantContext(
     }
   }
   return {
+    boardId: board.id,
+    scope: detail.scope ?? 'assigned',
     boardName: board.name,
     projectKey: board.projectKey,
     hasSprints: detail.sprints.length > 0,

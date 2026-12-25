@@ -1,6 +1,6 @@
-import { fetchJiraIssue, searchJiraIssues } from '@/api/jira';
+import { fetchJiraHistory, fetchJiraChanges, fetchJiraIssue, searchJiraIssues } from '@/api/jira';
 import { arg, rows, score, words, type AssistantDomain, type LookupTool } from '@/features/assistant/engine';
-import { RANGE_HINT, inRange, readRange } from '@/features/assistant/ranges';
+import { RANGE_HINT, inRange, readRange, stamp } from '@/features/assistant/ranges';
 import type { JiraCredentials } from '@/lib/credentials-types';
 
 import type { BoardAssistantContext, ContextIssue } from './plan';
@@ -39,6 +39,39 @@ function matchesPerson(issue: ContextIssue, who: string, env: JiraEnv) {
 }
 
 const tools: LookupTool<JiraEnv>[] = [
+  {
+    name: 'history',
+    args: `query?: string, range?: ${RANGE_HINT}, includeOpen?: boolean, offset?: number`,
+    about: 'Past board issues across sprints within the configured scope. Defaults to done, filtered by resolution date. Set includeOpen for all statuses by update date. Pages of 30.',
+    async run(args, env) {
+      const rangeText = arg.text(args, 'range');
+      const range = readRange(rangeText, env.now);
+      if (rangeText && !range) return `Unknown range. Use ${RANGE_HINT}.`;
+      const offset = arg.number(args, 'offset', 0, 100000);
+      const { issues, total } = await fetchJiraHistory(env.credentials, env.context.boardId, env.context.scope, {
+        offset, query: arg.text(args, 'query'), includeOpen: arg.bool(args, 'includeOpen') ?? false,
+        from: range?.from ? stamp(range.from.toISOString())?.slice(0, 10) : undefined,
+        until: range ? stamp(range.to.toISOString())?.slice(0, 10) : undefined,
+      });
+      return `Scope: ${env.context.scope}. Offset ${offset}, ${issues.length} of ${total ?? 'unknown total'} by latest update.\n` +
+        rows(issues.map((issue) => [issue.key, issue.summary, issue.statusName, issue.sprint?.name,
+          issue.resolved ? `resolved ${stamp(issue.resolved)}` : issue.updated && `updated ${stamp(issue.updated)}`]), issues.length, 30);
+    },
+  },
+  {
+    name: 'issue_changes',
+    args: 'key: string, offset?: number',
+    about: 'Jira issue changelog, including status and assignee changes, oldest first. Pages of 20.',
+    async run(args, env) {
+      const key = arg.text(args, 'key') ?? '';
+      const offset = arg.number(args, 'offset', 0, 100000);
+      const { values, total } = await fetchJiraChanges(env.credentials, key, offset);
+      return `${key}: ${total} change groups, offset ${offset}.\n` + rows(values.map((event) => [
+        stamp(event.created), event.author?.displayName,
+        ...event.items.map((item) => `${item.field}: ${item.fromString?.slice(0, 120) ?? '(empty)'} to ${item.toString?.slice(0, 120) ?? '(empty)'}`),
+      ]), values.length, 20);
+    },
+  },
   {
     name: 'find_issues',
     args: 'query: string, limit?: number',

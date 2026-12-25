@@ -107,6 +107,7 @@ interface GitHubApiIssue {
   assignees: { login: string; avatar_url: string }[];
   created_at: string;
   updated_at: string;
+  closed_at?: string | null;
   html_url: string;
   repository?: { id?: number; full_name?: string };
   pull_request?: unknown;
@@ -611,6 +612,7 @@ function mapIssue(
       : [],
     created_at: raw.created_at,
     updated_at: raw.updated_at,
+    closed_at: raw.closed_at,
     html_url: raw.html_url,
     completed: raw.state === 'closed',
     source: 'github',

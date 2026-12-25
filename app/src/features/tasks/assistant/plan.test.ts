@@ -2,7 +2,7 @@ import { describe, expect, it } from 'bun:test';
 
 import type { GitHubIssue } from '@/api/types';
 import type { Task, TaskList } from '@/features/tasks/model';
-import { buildAssistantPrompt } from '@/features/assistant/engine';
+import { buildAssistantPrompt, runAssistantLoop } from '@/features/assistant/engine';
 
 import { todoDomain, type TodoEnv } from './domain';
 import { describeTaskAction, parseTaskActions, readPriority, readRepeat, readWhen, taskAssistantContext } from './plan';
@@ -145,4 +145,56 @@ describe('to-do assistant', () => {
       danger: true,
     });
   });
+});
+
+it('uses completion dates before edit dates and filters the bin by current list', async () => {
+  const source: TodoEnv = {
+    ...env,
+    context: taskAssistantContext([...tasks, task({ uid: 'old', title: 'Prototype', completed: true, completed_at: at(1), updated_at: at(22) })], lists),
+    deleted: async () => ['home', 'work', 'removed'].map((id) => ({
+      id, deletedAt: at(21), listName: id, task: { list_id: id, uid: id, title: 'Deleted ' + id },
+    })),
+  };
+  const all = await tool('history').run({}, source);
+  expect(all).toContain('Prototype');
+  expect(all).toContain('Deleted home');
+  expect(all).not.toContain('Deleted removed');
+  const recent = await tool('history').run({ list: 'work', range: 'last 7 days' }, source);
+  expect(recent).toContain('Deleted work');
+  expect(recent).toContain('completion unknown, edited');
+  expect(recent).not.toContain('Deleted home');
+  expect(recent).not.toContain('Prototype');
+});
+
+it('can read closed GitHub issues outside the live view without adding action refs', async () => {
+  const source: TodoEnv = {
+    ...env,
+    githubHistory: async (state) => {
+      expect(state).toBe('closed');
+      return { issues: [{ ...github[0], number: 8, title: 'Archived bug', state: 'closed' }], warnings: [] };
+    },
+  };
+  expect(await tool('github_issues').run({ state: 'closed' }, source)).toContain('Archived bug');
+  expect(context.githubByRef.has('taf/app#8')).toBe(false);
+});
+
+it('uses the prior GitHub question for a spoken history follow-up without reading the task bin', async () => {
+  const result = await runAssistantLoop<TodoEnv>({
+    domain: todoDomain,
+    env: {
+      ...env,
+      githubHistory: async () => ({ issues: [{ ...github[0], title: 'Old issue', state: 'closed' }], warnings: [] }),
+      deleted: async () => { throw new Error('Unexpected task history request'); },
+    },
+    request: { voice: true },
+    attached: [], current: [], timeContext: 'now',
+    history: [{ request: 'What are my GitHub issues about?', reply: 'Login.' }],
+    generate: async (prompt, round) => {
+      if (!round) return JSON.stringify({ transcript: 'Historically?', reply: 'Only open issues are visible.' });
+      expect(prompt).toContain('Old issue');
+      return JSON.stringify({ reply: 'Found a closed issue.' });
+    },
+  });
+  expect(result.lookups.map((entry) => entry.call.tool)).toEqual(['github_issues']);
+  expect(result.reply).toBe('Found a closed issue.');
 });

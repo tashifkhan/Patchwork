@@ -2,6 +2,19 @@
 
 All notable changes to Patchwork. Versions follow semver, and each section is the source for that tag's GitHub release body.
 
+## [1.21.0] - 2026-12-26
+
+### Added
+
+- Ask "historically?" after a question about your board or to-dos. The assistant checks past work and uses the previous question for context.
+- The Deck assistant can look up archived cards, cards still in the trash, and recent board and card activity when Nextcloud makes them available.
+- The Jira assistant can look beyond the current sprint for completed issues and show who changed an issue's status or assignee.
+- The Tasks assistant can search completed to-dos, items still in the recycle bin, and closed GitHub issues in your selected repositories.
+
+### Fixed
+
+- Editing a completed to-do no longer makes it look like you finished it on the day you edited it. When the completion date is missing, the assistant labels the last edit date.
+
 ## [1.20.1] - 2026-12-26
 
 ### Changed
