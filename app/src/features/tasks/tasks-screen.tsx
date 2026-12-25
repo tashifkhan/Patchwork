@@ -117,7 +117,7 @@ export default function TasksScreen() {
   const setSelectedTag = useUiStore((s) => s.setSelectedTag);
 
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({ overdue: false, completed: true, github_open: false, github_closed: true });
-  const [completedShown, setCompletedShown] = useState(COMPLETED_PAGE);
+  const [completedPages, setCompletedPages] = useState(1);
   const [alert, setAlert] = useState<{ title: string; message: string } | null>(null);
   const [createListOpen, setCreateListOpen] = useState(false);
   /** Task id open in place as a card, `'new'` for the inline new to-do, or null. */
@@ -506,6 +506,11 @@ export default function TasksScreen() {
         ? 'Syncing tasks…'
         : `${visibleOpen} open${percent != null && percent > 0 ? ` · ${percent}% done` : ''}${selectedList?.account_name ? ` · ${selectedList.account_name}` : ''}`;
 
+  // Search can open a finished to-do from further down, so draw at least that far.
+  const completedShown = Math.max(
+    completedPages * COMPLETED_PAGE,
+    completed.findIndex((task) => task.id === expandedId) + 1,
+  );
   const sections = [
     { key: 'pinned', rows: pinned.length, collapsed: !!collapsed.pinned },
     ...BUCKET_ORDER.map((key) => ({ key, rows: buckets[key].length, collapsed: !!collapsed[key] })),
@@ -782,7 +787,7 @@ export default function TasksScreen() {
                   <Pressable
                     onPress={() => {
                       haptics.tap();
-                      setCompletedShown(completedShown + COMPLETED_PAGE);
+                      setCompletedPages(Math.ceil(completedShown / COMPLETED_PAGE) + 1);
                     }}
                     accessibilityRole="button"
                     accessibilityLabel={`Show more completed to-dos, ${completed.length - completedShown} hidden`}
