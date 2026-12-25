@@ -1,4 +1,4 @@
-import { MaterialCommunityIcons } from '@expo/vector-icons';
+import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { Image } from 'expo-image';
 import { Stack, router } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
@@ -23,6 +23,7 @@ import { JIRA_SCOPES } from '@/components/boards/filter-sheet';
 import { useJiraBoards } from '@/features/boards/use-board-detail';
 import type { JiraCredentials } from '@/lib/credentials-types';
 import { haptics } from '@/lib/haptics';
+import { forget } from '@/features/assistant/runs';
 import { useJiraSessionStore } from '@/stores/jira-session-store';
 import { useSettingsStore } from '@/stores/settings-store';
 import { Text, View } from '@/tw';
@@ -405,8 +406,8 @@ export default function JiraSettingsScreen() {
         }
         message={
           removing === 'all'
-            ? 'All tokens are removed from this device and Jira boards leave the Boards tab.'
-            : "The token is removed from this device and that account's boards leave the Boards tab."
+            ? 'All tokens are removed from this device and Jira boards leave the Boards tab. The Jira assistant history on this device is deleted.'
+            : "The token is removed from this device and that account's boards leave the Boards tab. The assistant history for those boards is deleted."
         }
         confirmLabel={removing === 'all' ? 'Disconnect' : 'Remove'}
         dismissLabel="Cancel"
@@ -416,6 +417,8 @@ export default function JiraSettingsScreen() {
           setRemoving(null);
           if (target === 'all') void disconnectAll();
           else if (target) void disconnect(target.id);
+          // What the assistant did on those boards goes with the login.
+          forget((entry) => entry.scope === 'jira' && (target === 'all' || entry.key.endsWith(`@${target?.id}`))).catch(() => {});
         }}
       />
     </>

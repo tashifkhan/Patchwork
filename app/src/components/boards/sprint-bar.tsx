@@ -1,38 +1,13 @@
-import { MaterialCommunityIcons } from '@expo/vector-icons';
+import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { Platform, Pressable } from 'react-native';
 
 import type { JiraBoardView, JiraSprint } from '@/api/jira';
 import { sprintTiming } from '@/api/jira';
 import { useTheme } from '@/components/theme/context';
 import { haptics } from '@/lib/haptics';
-import { ScrollView, Text, View } from '@/tw';
+import { Text, View } from '@/tw';
 
 const IOS = Platform.OS === 'ios';
-
-/**
- * The sprint switcher under a board's title: All (every issue, grouped by
- * sprint), each active sprint, the upcoming ones, then the Backlog. It mirrors
- * Jira's Board and Backlog views in one row, so planning work is a tap away.
- */
-export function SprintBar({
-  sprints,
-  view,
-  onSelect,
-}: {
-  sprints: JiraSprint[];
-  view: JiraBoardView;
-  onSelect: (view: JiraBoardView) => void;
-}) {
-  return (
-    <ScrollView
-      horizontal
-      showsHorizontalScrollIndicator={false}
-      style={{ flexGrow: 0 }}
-      contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 10, gap: 8 }}>
-      <SprintChips sprints={sprints} view={view} onSelect={onSelect} />
-    </ScrollView>
-  );
-}
 
 /** The sprint chips alone, for a row that also holds other controls. */
 export function SprintChips({

@@ -5,7 +5,7 @@ import { queryKeys } from '@/lib/query-client';
 import { cachedTaskSnapshot, fetchTaskLists, fetchTaskSnapshot, type TaskSnapshot } from './repository';
 
 export const taskQuery = queryOptions({ queryKey: queryKeys.tasks, queryFn: fetchTaskSnapshot });
-const taskListsQuery = queryOptions({ queryKey: queryKeys.taskLists, queryFn: fetchTaskLists });
+export const taskListsQuery = queryOptions({ queryKey: queryKeys.taskLists, queryFn: fetchTaskLists });
 
 export function useTaskLists() {
   return useQuery(taskListsQuery);

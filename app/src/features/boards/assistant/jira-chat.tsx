@@ -1,9 +1,10 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { router } from 'expo-router';
-import { useMemo, useRef } from 'react';
+import { useMemo } from 'react';
 
-import { AssistantChat, type AssistantAdapter } from '@/components/assistant/assistant-chat';
+import { AssistantChat } from '@/components/assistant/assistant-chat';
 import { AssistantChangeSheet } from '@/components/boards/assistant-change-sheet';
+import type { AssistantAdapter, Snapshot } from '@/features/assistant/types';
 import { parseBoardRef, parseJiraBoardId } from '@/features/boards/model';
 import type { BoardDetailState } from '@/features/boards/use-board-detail';
 import type { JiraCredentials } from '@/lib/credentials-types';
@@ -38,9 +39,6 @@ export function JiraAssistantChat({
     () => boardAssistantContext(jira.board, jira.detail, { accountId: credentials.account.accountId, displayName: credentials.account.displayName }),
     [jira, credentials]
   );
-  // Issue keys stay valid across reloads, but a waiting plan keeps the board as it was asked about.
-  const frozen = useRef<BoardAssistantContext | null>(null);
-  const context = () => frozen.current ?? live;
   const boardTitle = detail.summary?.title ?? live.boardName;
   const firstName = credentials.account.displayName.split(' ')[0];
 
@@ -57,7 +55,12 @@ export function JiraAssistantChat({
     });
   }
 
-  const adapter: AssistantAdapter<StagedAction> = {
+  // A waiting plan keeps the board as it was asked about (`frozen`).
+  const adapterFor = (frozen: Snapshot<BoardAssistantContext>): AssistantAdapter<StagedAction> => {
+    const context = () => frozen.current ?? live;
+    return {
+    key: `board:${boardRef}`,
+    href: `/deck/assistant/${encodeURIComponent(boardRef)}`,
     scope: 'jira',
     title: 'Jira assistant',
     subtitle: boardTitle,
@@ -77,9 +80,9 @@ export function JiraAssistantChat({
     talkLabel: 'Talk to the board',
     thinking: 'Reading the board…',
     target: 'Jira',
-    async ask({ request, attached, history, current, instructions, onLookup }) {
+    async ask({ request, attached, history, current, instructions, onLookup, signal }) {
       if (!current.length) frozen.current = live;
-      return askBoardAssistant({ credentials, context: context(), request, attached, history, current: current.map((entry) => entry.action), instructions, onLookup });
+      return askBoardAssistant({ credentials, context: context(), request, attached, history, current: current.map((entry) => entry.action), instructions, onLookup, signal });
     },
     async apply(entry, { image }) {
       return runStagedAction(credentials, jira.board, jira.detail, entry, image);
@@ -120,7 +123,8 @@ export function JiraAssistantChat({
       <AssistantChangeSheet entry={entry} context={context()} index={index} total={total} locked={locked} onToggle={onToggle} onOpen={openReview} onClose={onClose} />
     ),
     onError: (cause) => handleJiraError(cause, credentials.id),
+    };
   };
 
-  return <AssistantChat adapter={adapter} autoListen={voice} />;
+  return <AssistantChat chatKey={`board:${boardRef}`} adapterFor={adapterFor} autoListen={voice} />;
 }

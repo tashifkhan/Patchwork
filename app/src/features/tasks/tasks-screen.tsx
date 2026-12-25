@@ -1,4 +1,4 @@
-import { MaterialCommunityIcons } from '@expo/vector-icons';
+import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { Stack, router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { GlassView, isLiquidGlassAvailable } from 'expo-glass-effect';
 import { SymbolView } from 'expo-symbols';
@@ -126,13 +126,13 @@ export default function TasksScreen() {
   const contentBottom = useTabBarContentPadding(96);
   const tasksQuery = useTasks();
   const listsQuery = useTaskLists();
-  const updateTask = useUpdateTask();
+  const { mutateAsync: updateTask } = useUpdateTask();
   const createList = useCreateTaskList();
-  const reorderTasks = useReorderTasks();
-  const createTask = useCreateTask();
+  const { mutate: reorderTasks } = useReorderTasks();
+  const { mutateAsync: createTask } = useCreateTask();
   const { mutateAsync: createWithChecklist } = useCreateTaskWithChecklist();
-  const deleteTask = useDeleteTask();
-  const bulk = useBulkTaskAction();
+  const { mutateAsync: deleteTask } = useDeleteTask();
+  const { mutateAsync: bulk } = useBulkTaskAction();
   const fabBottom = useTabBarFabOffset();
   const fabHeight = fabSize(useSettingsStore((s) => s.fabSize)).size;
   const taskWarnings = useTaskWarnings();
@@ -240,7 +240,7 @@ export default function TasksScreen() {
   }, [dictate, listParam, smartParam, setSelectedListId, setSelectedTag]);
 
   const githubQuery = useGitHubIssues();
-  const toggleGitHubIssue = useToggleGitHubIssue();
+  const { mutateAsync: toggleGitHubIssue } = useToggleGitHubIssue();
   const githubConnection = useGitHubSessionStore((state) => state.state);
   const githubRepositories = useSettingsStore((s) => s.githubRepositories);
   const slackTaskListId = useSettingsStore((s) => s.slackTaskListId);
@@ -309,7 +309,7 @@ export default function TasksScreen() {
         else playSound('complete');
       }
       try {
-        await updateTask.mutateAsync({
+        await updateTask({
           taskId: task.id,
           accountId: task.account_id,
           patch,
@@ -329,7 +329,7 @@ export default function TasksScreen() {
     async (issue: GitHubIssue) => {
       if (issue.readOnly) return;
       try {
-        await toggleGitHubIssue.mutateAsync(issue);
+        await toggleGitHubIssue(issue);
       } catch (error) {
         setAlert({ title: 'Could not update issue', message: error instanceof Error ? error.message : 'Please try again.' });
       }
@@ -392,8 +392,7 @@ export default function TasksScreen() {
 
   const handleAddChild = useCallback(
     (parent: Task, title: string) => {
-      createTask
-        .mutateAsync({ list_id: parent.list_id, title, parent_uid: parent.uid })
+      createTask({ list_id: parent.list_id, title, parent_uid: parent.uid })
         .catch((error) =>
           setAlert({
             title: 'Could not add checklist item',
@@ -409,8 +408,7 @@ export default function TasksScreen() {
       setExpandedId(null);
       setMovePickerOpen(false);
       if (result.kind === 'update') {
-        updateTask
-          .mutateAsync({
+        updateTask({
             taskId: result.task.id,
             accountId: result.task.account_id,
             patch: result.patch,
@@ -600,7 +598,7 @@ export default function TasksScreen() {
           });
         }
       });
-      if (entries.length > 0) reorderTasks.mutate(entries);
+      if (entries.length > 0) reorderTasks(entries);
     },
     [reorderTasks]
   );
@@ -629,11 +627,10 @@ export default function TasksScreen() {
   }, [allTasks, selection]);
 
   const runBulk = useCallback(
-    (input: Parameters<typeof bulk.mutateAsync>[0]) => {
+    (input: Parameters<typeof bulk>[0]) => {
       setSelection(null);
       if (input.tasks.length === 0) return;
-      bulk
-        .mutateAsync(input)
+      bulk(input)
         .then(({ failed, total }) => {
           if (failed) {
             setAlert({
@@ -659,7 +656,7 @@ export default function TasksScreen() {
     const tags = [...new Set([...keep.tags, ...rest.flatMap((task) => task.tags)])];
     setSelection(null);
     try {
-      await updateTask.mutateAsync({
+      await updateTask({
         taskId: keep.id,
         accountId: keep.account_id,
         patch: { markdown, tags, etag: keep.etag },
@@ -1215,8 +1212,7 @@ export default function TasksScreen() {
           cardRef.current?.discard();
           haptics.warning();
           playSound('delete');
-          deleteTask
-            .mutateAsync({ taskId: task.id, accountId: task.account_id, etag: task.etag })
+          deleteTask({ taskId: task.id, accountId: task.account_id, etag: task.etag })
             .then(() => cancelTaskReminder(taskRef(task)))
             .catch(() =>
               setAlert({ title: 'Delete failed', message: 'Could not delete the to-do.' })

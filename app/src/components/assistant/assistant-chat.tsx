@@ -1,11 +1,11 @@
-import { MaterialCommunityIcons } from '@expo/vector-icons';
+import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { Image } from 'expo-image';
 import * as ImagePicker from 'expo-image-picker';
 import { useKeepAwake } from 'expo-keep-awake';
-import { requestRecordingPermissionsAsync, setAudioModeAsync, useAudioRecorder } from 'expo-audio';
+import { requestRecordingPermissionsAsync, setAudioModeAsync, useAudioRecorder, type AudioRecorder } from 'expo-audio';
 import { useHeaderHeight } from 'expo-router/react-navigation';
-import { Stack, router } from 'expo-router';
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Stack, router, useFocusEffect } from 'expo-router';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Keyboard, Linking, Platform, Pressable } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Animated, {
@@ -23,137 +23,116 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 
-import { ApiError } from '@/api/error';
-import { AttachSheet, type AttachOption } from '@/components/assistant/attach-sheet';
+import { AssistantMark } from '@/components/assistant/assistant-mark';
+import { AttachSheet } from '@/components/assistant/attach-sheet';
 import { useTheme } from '@/components/theme/context';
 import { KeyboardScrollView, useKeyboardLift, type KeyboardAwareScrollViewRef } from '@/components/ui/keyboard';
 import { LoadingSpinner } from '@/components/ui/loading';
 import { MenuView } from '@/components/ui/menu';
 import { NativeAlert } from '@/components/ui/native-alert';
 import { dictationBlocker, imageBlocker } from '@/features/ai/generate-tasks';
-import { describeLookup, type AssistantTurn, type LookupRecord } from '@/features/assistant/engine';
-import { OFFLINE_DICTATION_MESSAGE, SLOW_DICTATION_MESSAGE, checkConnection, isNetworkError } from '@/features/sync/connectivity';
-import { AI_ICON } from '@/lib/ai-icon';
+import { describeLookup, type LookupRecord } from '@/features/assistant/engine';
+import {
+  applyPlan,
+  ask,
+  clearError,
+  clearReturned,
+  discardPlan,
+  leaveChat,
+  newChat,
+  setViewing,
+  snapshotOf,
+  stop,
+  toggleEntry,
+  useAssistantStore,
+} from '@/features/assistant/runs';
+import type { ActionLook, AskInput, AssistantAdapter, AttachOption, ChangeRecord, ChatTurn, IconName, Picked, Snapshot, StagedBase } from '@/features/assistant/types';
+import { OFFLINE_DICTATION_MESSAGE, SLOW_DICTATION_MESSAGE, checkConnection } from '@/features/sync/connectivity';
 import { haptics } from '@/lib/haptics';
 import { useFloatingTabBar, useHideFloatingTabBar } from '@/lib/tab-bar';
 import { mixHex, withAlpha } from '@/lib/theme';
-import { MAX_SECONDS, RECORDING, RECORDING_MIME_TYPE, SPEECH_DB, meterToLevel, prepareWithTimeout, useRecorderStatus } from '@/lib/voice-recording';
-import { useAssistantInstructions, type AssistantScope } from '@/stores/settings-store';
+import { randomUuid } from '@/lib/uuid';
+import { MAX_SECONDS, RECORDING, RECORDING_MIME_TYPE, SPEECH_DB, formatRecordingClock, meterToLevel, prepareWithTimeout, useRecorderStatus } from '@/lib/voice-recording';
+import { useAssistantInstructions } from '@/stores/settings-store';
 import { Text, TextInput, View } from '@/tw';
 
-type IconName = React.ComponentProps<typeof MaterialCommunityIcons>['name'];
+type Phase = 'idle' | 'starting' | 'recording' | 'thinking' | 'applying';
 
-export type Phase = 'idle' | 'starting' | 'recording' | 'thinking' | 'applying';
-
-export type Picked = { uri: string; mimeType: string; name: string; width: number; height: number };
-
-/** What every assistant's staged action carries; each adds its own `action` and details. */
-export interface StagedBase {
-  id: string;
-  enabled: boolean;
-  problem?: string;
-  /** A softer note: what the runner chose in its place. */
-  note?: string;
-  status: 'idle' | 'running' | 'done' | 'failed';
-  result?: string;
-}
-
-export interface ActionLook {
-  icon: string;
-  title: string;
-  detail?: string;
-  danger?: boolean;
-}
-
-export type AssistantRequest = { text: string; image?: { uri: string; mimeType: string } } | { audioUri: string; mimeType: string };
-
-/**
- * One assistant, plugged into the shared chat: its words, how it asks, how
- * it applies a change and what it opens afterwards. The to-do, Jira and Deck
- * assistants each provide one.
- */
-export interface AssistantAdapter<S extends StagedBase> {
-  scope: AssistantScope;
-  title: string;
-  subtitle: string;
-  chip: { icon: IconName; label: string };
-  greeting: string;
-  heading: string;
-  intro: string;
-  suggestions: { label: string; prompt: string; icon: IconName }[];
-  placeholder: string;
-  /** "Talk to the board", for the mic button. */
-  talkLabel: string;
-  /** Shown while the AI works: "Reading your to-dos…". */
-  thinking: string;
-  /** Where changes go, for "Applying in Jira…" and errors. */
-  target: string;
-  ask(input: {
-    request: AssistantRequest;
-    attached: string[];
-    history: AssistantTurn[];
-    current: S[];
-    instructions: string;
-    onLookup: (record: LookupRecord) => void;
-  }): Promise<{ transcript: string; reply: string; actions: S[]; dropped: string[]; lookups: LookupRecord[] }>;
-  /** Called with the plan's actions before a follow-up, so the next ask can edit them. */
-  apply(entry: S, extras: { image?: Picked }): Promise<Partial<S> & { result: string }>;
-  /** Refresh caches once a plan is applied. */
-  afterApply(): void;
-  describe(entry: S): ActionLook;
-  /** An extra line under a row, e.g. "Assignee: Priya". */
-  detailLine?(entry: S): string | undefined;
-  /** How many things the enabled plan deletes, and what to say before it does. */
-  deletes(entries: S[]): { count: number; title: string; message: string } | null;
-  /** The entry only opens things: nothing to approve. */
-  opensOnly(entry: S): boolean;
-  /** Something to open once applied, or null. */
-  canOpen(entry: S): boolean;
-  open(entries: S[]): void;
-  /** The card's review button label, given what can be opened. */
-  reviewLabel(entries: S[]): string;
-  attachOptions(): AttachOption[];
-  describeAttachment(id: string): string | null;
-  /** A details sheet for one row (Jira). Without it, tapping a row toggles it. */
-  details?(props: { entry: S; index: number; total: number; locked: boolean; onToggle: () => void; onClose: () => void }): ReactNode;
-  onError?(cause: unknown): void;
-}
-
-interface Turn {
-  id: string;
-  request: string;
-  voice: boolean;
-  image?: Picked;
-  attached: AttachOption[];
-  reply: string;
-  dropped: string[];
-  lookups: LookupRecord[];
-}
+const NO_TURNS: ChatTurn[] = [];
+const NO_LOOKUPS: LookupRecord[] = [];
 
 /**
  * The assistant chat every Patchwork assistant shares. Say or type what you
  * want; the AI looks up what it needs and proposes a plan, one row per
  * change. Nothing changes until Apply. Follow-ups edit the plan before it
  * runs.
+ *
+ * The conversation itself lives in `features/assistant/runs`, so leaving
+ * this screen doesn't stop it. Only the message being written is local.
  */
-export function AssistantChat<S extends StagedBase>({ adapter, autoListen = false }: { adapter: AssistantAdapter<S>; autoListen?: boolean }) {
+export function AssistantChat<S extends StagedBase, E>({
+  chatKey,
+  adapterFor,
+  autoListen = false,
+}: {
+  chatKey: string;
+  /** Builds the assistant around the data its conversation's plan was made against. */
+  adapterFor: (snapshot: Snapshot<E>) => AssistantAdapter<S>;
+  autoListen?: boolean;
+}) {
   const { colors } = useTheme();
-  const [turns, setTurns] = useState<Turn[]>([]);
-  const [staged, setStaged] = useState<S[]>([]);
-  const [applied, setApplied] = useState(false);
-  const [phase, setPhase] = useState<Phase>('idle');
+  const [blankId, setBlankId] = useState(randomUuid);
+  const id = useAssistantStore((state) => state.active[chatKey]) ?? blankId;
+  const conversation = useAssistantStore((state) => state.conversations[id]);
+  const adapter = adapterFor(snapshotOf<E>(id));
+  const turns = conversation?.turns ?? NO_TURNS;
+  const staged = (conversation?.staged ?? []) as S[];
+  const applied = conversation?.applied ?? false;
+  const sent = conversation?.sent ?? null;
+  const live = conversation?.live ?? NO_LOOKUPS;
+
+  const [mic, setMic] = useState<'idle' | 'starting' | 'recording'>('idle');
+  const phase: Phase = mic !== 'idle' ? mic : (conversation?.phase ?? 'idle');
   const [draft, setDraft] = useState('');
-  const [sent, setSent] = useState<{ text: string; voice: boolean; image?: Picked; attached: AttachOption[] } | null>(null);
-  const [live, setLive] = useState<LookupRecord[]>([]);
   const [image, setImage] = useState<Picked | null>(null);
-  const [planImage, setPlanImage] = useState<Picked | null>(null);
   const [attached, setAttached] = useState<AttachOption[]>([]);
   const [attaching, setAttaching] = useState(false);
-  const [error, setError] = useState<{ message: string; kind: 'retry' | 'permission' | 'ai-setup' } | null>(null);
+  const [blocked, setBlocked] = useState<{ message: string; kind: 'retry' | 'permission' | 'ai-setup' } | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [detailId, setDetailId] = useState<string | null>(null);
   const [instructions] = useAssistantInstructions(adapter.scope);
   const scroll = useRef<KeyboardAwareScrollViewRef>(null);
+
+  // A failed request comes back here, unless something new is being written.
+  const returned = conversation?.returned ?? null;
+  const [taken, setTaken] = useState<AskInput | null>(null);
+  if (returned && returned !== taken) {
+    setTaken(returned);
+    if ('text' in returned.request) {
+      const { text, image: photo } = returned.request;
+      setDraft((current) => current || text);
+      if (photo) setImage((current) => current ?? photo);
+    }
+    setAttached((current) => (current.length ? current : returned.attached));
+  }
+  const voiceRetry = returned && 'audioUri' in returned.request ? returned : null;
+  const error = blocked ?? (conversation?.error ? { message: conversation.error, kind: voiceRetry ? ('resend' as const) : ('retry' as const) } : null);
+
+  // While this chat has focus, the dock and notifications stay quiet about it.
+  useFocusEffect(
+    useCallback(() => {
+      setViewing(id);
+      return () => setViewing(null);
+    }, [id])
+  );
+  useEffect(() => () => leaveChat(chatKey), [chatKey]);
+
+  // Follow the conversation as it grows. Opening an old one starts at its end.
+  const progress = `${id}:${turns.length}:${live.length}:${sent ? 1 : 0}`;
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => scroll.current?.scrollToEnd({ animated: true }));
+    return () => cancelAnimationFrame(frame);
+  }, [progress]);
 
   // A chat owns the bottom edge: the floating navbar steps aside and the
   // composer docks there, riding up with the keyboard.
@@ -173,7 +152,6 @@ export function AssistantChat<S extends StagedBase>({ adapter, autoListen = fals
 
   // ── Recording ──────────────────────────────────────────────────────
   const recorder = useAudioRecorder(RECORDING);
-  const recording = useRecorderStatus(recorder, phase === 'recording');
   // True once record() ran: the recorder can't be queried while it's still preparing.
   const started = useRef(false);
   const peakDb = useRef<number | null>(null);
@@ -189,34 +167,32 @@ export function AssistantChat<S extends StagedBase>({ adapter, autoListen = fals
     await setAudioModeAsync({ allowsRecording: false, playsInSilentMode: true }).catch(() => {});
   }, [recorder]);
   useEffect(() => () => void release(), [release]);
-  useEffect(() => {
-    if (recording.isRecording && typeof recording.metering === 'number') {
-      peakDb.current = Math.max(peakDb.current ?? -160, recording.metering);
-    }
-  }, [recording.isRecording, recording.metering]);
+  const heard = useCallback((db: number) => {
+    peakDb.current = Math.max(peakDb.current ?? -160, db);
+  }, []);
 
   const startListening = useCallback(async () => {
     Keyboard.dismiss();
     const blocker = dictationBlocker();
     if (blocker) {
       haptics.error();
-      setError({ kind: 'ai-setup', message: blocker.message.replace('Dictation', 'Talking to the assistant') });
+      setBlocked({ kind: 'ai-setup', message: blocker.message.replace('Dictation', 'Talking to the assistant') });
       return;
     }
     cancelled.current = false;
     peakDb.current = null;
-    setPhase('starting');
+    setMic('starting');
     try {
       const [permission, connection] = await Promise.all([requestRecordingPermissionsAsync(), checkConnection({ timeoutMs: 5000, slowMs: 2500 })]);
       if (cancelled.current) return;
       if (!permission.granted) {
-        setPhase('idle');
-        setError({ kind: permission.canAskAgain ? 'retry' : 'permission', message: 'Allow microphone access to talk to the assistant.' });
+        setMic('idle');
+        setBlocked({ kind: permission.canAskAgain ? 'retry' : 'permission', message: 'Allow microphone access to talk to the assistant.' });
         return;
       }
       if (connection !== 'online') {
-        setPhase('idle');
-        setError({ kind: 'retry', message: connection === 'offline' ? OFFLINE_DICTATION_MESSAGE : SLOW_DICTATION_MESSAGE });
+        setMic('idle');
+        setBlocked({ kind: 'retry', message: connection === 'offline' ? OFFLINE_DICTATION_MESSAGE : SLOW_DICTATION_MESSAGE });
         return;
       }
       await setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true });
@@ -225,10 +201,10 @@ export function AssistantChat<S extends StagedBase>({ adapter, autoListen = fals
       recorder.record();
       started.current = true;
       haptics.impact('medium');
-      setPhase('recording');
+      setMic('recording');
     } catch (cause) {
-      setPhase('idle');
-      setError({ kind: 'retry', message: cause instanceof Error ? cause.message : 'Could not start the microphone.' });
+      setMic('idle');
+      setBlocked({ kind: 'retry', message: cause instanceof Error ? cause.message : 'Could not start the microphone.' });
     }
   }, [recorder]);
 
@@ -237,116 +213,46 @@ export function AssistantChat<S extends StagedBase>({ adapter, autoListen = fals
   useEffect(() => {
     if (autoListen && !autoStarted.current) {
       autoStarted.current = true;
+      // One already at work keeps going; this is a new request.
+      const { active, conversations } = useAssistantStore.getState();
+      const current = conversations[active[chatKey]];
+      if (current && current.phase !== 'idle') newChat(chatKey);
       void startListening();
     }
-  }, [autoListen, startListening]);
+  }, [autoListen, chatKey, startListening]);
 
   async function cancelListening() {
     cancelled.current = true;
     await release();
-    setPhase('idle');
+    setMic('idle');
   }
 
   async function finishListening() {
-    if (phase !== 'recording') return;
+    if (mic !== 'recording') return;
     const seconds = recorder.getStatus().durationMillis / 1000;
     await release();
     const uri = recorder.uri;
     if (!uri || seconds < 0.8) {
-      setPhase('idle');
-      setError({ kind: 'retry', message: 'That was too short. Tap the mic and say what you want done.' });
+      setMic('idle');
+      setBlocked({ kind: 'retry', message: 'That was too short. Tap the mic and say what you want done.' });
       return;
     }
     if (peakDb.current != null && peakDb.current < SPEECH_DB) {
       haptics.error();
-      setPhase('idle');
-      setError({ kind: 'retry', message: "I couldn't hear anything. Check the microphone isn't muted and try again." });
+      setMic('idle');
+      setBlocked({ kind: 'retry', message: "I couldn't hear anything. Check the microphone isn't muted and try again." });
       return;
     }
     haptics.tap();
-    void ask({ audioUri: uri, mimeType: RECORDING_MIME_TYPE });
+    setMic('idle');
+    submit({ audioUri: uri, mimeType: RECORDING_MIME_TYPE });
   }
 
-  const seconds = Math.floor(recording.durationMillis / 1000);
-  const finishRef = useRef(finishListening);
-  useEffect(() => {
-    finishRef.current = finishListening;
-  });
-  useEffect(() => {
-    if (phase === 'recording' && seconds >= MAX_SECONDS) void finishRef.current();
-  }, [phase, seconds]);
-
   // ── Asking and applying ────────────────────────────────────────────
-  const pending = applied ? [] : staged;
-
-  async function ask(request: AssistantRequest & { image?: Picked }) {
-    const sentAttached = attached;
+  function submit(request: AskInput['request']) {
     setAttached([]);
-    setPhase('thinking');
-    setLive([]);
-    setSent('text' in request ? { text: request.text, voice: false, image: request.image as Picked | undefined, attached: sentAttached } : { text: 'Voice message', voice: true, attached: sentAttached });
-    requestAnimationFrame(() => scroll.current?.scrollToEnd({ animated: true }));
-    const history: AssistantTurn[] = turns.slice(-4).map((turn) => ({ request: turn.request, reply: turn.reply }));
-    try {
-      const answer = await adapter.ask({
-        request: 'text' in request ? { text: request.text || 'Use the attached image.', image: request.image } : request,
-        attached: sentAttached.map((item) => adapter.describeAttachment(item.id)).filter((line): line is string => !!line),
-        history,
-        current: pending,
-        instructions,
-        onLookup: (record) => {
-          setLive((current) => [...current, record]);
-          requestAnimationFrame(() => scroll.current?.scrollToEnd({ animated: true }));
-        },
-      });
-      const sentImage = 'text' in request ? (request.image as Picked | undefined) : undefined;
-      if (!answer.transcript && !sentImage) {
-        haptics.error();
-        setError({ kind: 'retry', message: "The AI didn't catch a request in that. Try again, starting with what you want done." });
-        return;
-      }
-      haptics.success();
-      setTurns((current) => [
-        ...current,
-        {
-          id: `turn-${Date.now()}`,
-          request: 'text' in request ? request.text : answer.transcript,
-          voice: 'audioUri' in request,
-          image: sentImage,
-          attached: sentAttached,
-          reply: answer.reply || (answer.actions.length ? 'Here is the plan.' : 'Nothing to change for that.'),
-          dropped: answer.dropped,
-          lookups: answer.lookups,
-        },
-      ]);
-      if (sentImage) setPlanImage(sentImage);
-      // A follow-up returns the whole plan, so it replaces the one waiting.
-      setApplied(false);
-      setStaged(answer.actions);
-      // Only "open these": nothing to approve, so go straight there.
-      if (answer.actions.length > 0 && answer.actions.every((entry) => adapter.opensOnly(entry))) {
-        const opened = await Promise.all(answer.actions.map(async (entry) => ({ ...entry, ...(await adapter.apply(entry, {})), status: 'done' as const })));
-        setStaged(opened);
-        setApplied(true);
-        adapter.open(opened);
-      }
-      requestAnimationFrame(() => scroll.current?.scrollToEnd({ animated: true }));
-    } catch (cause) {
-      haptics.error();
-      // Give the typed words, photo and attachments back, so a retry is one tap.
-      if ('text' in request) {
-        setDraft((current) => current || request.text);
-        if (request.image) setImage((current) => current ?? (request.image as Picked));
-      }
-      setAttached((current) => (current.length ? current : sentAttached));
-      adapter.onError?.(cause);
-      const network = isNetworkError(cause) && !(cause instanceof ApiError && cause.status === 0);
-      setError({ kind: 'retry', message: network ? SLOW_DICTATION_MESSAGE : cause instanceof Error ? cause.message : 'Could not reach the AI.' });
-    } finally {
-      setSent(null);
-      setLive([]);
-      setPhase('idle');
-    }
+    clearReturned(id);
+    void ask(adapter, id, { request, attached, instructions });
   }
 
   function send(text = draft) {
@@ -354,9 +260,8 @@ export function AssistantChat<S extends StagedBase>({ adapter, autoListen = fals
     if ((!request && !image && !attached.length) || phase !== 'idle') return;
     Keyboard.dismiss();
     setDraft('');
-    const photo = image ?? undefined;
     setImage(null);
-    void ask({ text: request || (attached.length ? 'Look at what I attached.' : ''), image: photo });
+    submit({ text: request || (attached.length ? 'Look at what I attached.' : ''), image: image ?? undefined });
   }
 
   async function pickImage(source: 'library' | 'camera') {
@@ -364,12 +269,12 @@ export function AssistantChat<S extends StagedBase>({ adapter, autoListen = fals
     const blocker = imageBlocker();
     if (blocker) {
       haptics.error();
-      setError({ kind: 'ai-setup', message: blocker });
+      setBlocked({ kind: 'ai-setup', message: blocker });
       return;
     }
     const permission = source === 'camera' ? await ImagePicker.requestCameraPermissionsAsync() : await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (!permission.granted) {
-      setError({
+      setBlocked({
         kind: permission.canAskAgain ? 'retry' : 'permission',
         message: source === 'camera' ? 'Allow camera access to take a photo.' : 'Allow photo access to add an image.',
       });
@@ -386,35 +291,22 @@ export function AssistantChat<S extends StagedBase>({ adapter, autoListen = fals
     setImage({ uri: asset.uri, mimeType, name: asset.fileName ?? `photo.${mimeType.split('/')[1] ?? 'jpg'}`, width: asset.width, height: asset.height });
   }
 
-  async function apply() {
+  function apply() {
     setConfirmDelete(false);
-    setPhase('applying');
     Keyboard.dismiss();
-    const queue = staged.filter((entry) => entry.enabled && entry.status !== 'done');
-    for (const entry of queue) {
-      setStaged((current) => current.map((item) => (item.id === entry.id ? { ...item, status: 'running' } : item)));
-      try {
-        const outcome = await adapter.apply(entry, { image: planImage ?? undefined });
-        setStaged((current) => current.map((item) => (item.id === entry.id ? { ...item, ...outcome, status: 'done' } : item)));
-      } catch (cause) {
-        adapter.onError?.(cause);
-        setStaged((current) =>
-          current.map((item) =>
-            item.id === entry.id ? { ...item, status: 'failed', result: cause instanceof Error ? cause.message : `${adapter.target} did not accept that.` } : item
-          )
-        );
-      }
-    }
-    adapter.afterApply();
-    setApplied(true);
-    setPhase('idle');
-    haptics.success();
+    void applyPlan(adapter, id);
   }
 
   const enabledCount = staged.filter((entry) => entry.enabled && entry.status !== 'done').length;
   const deletes = adapter.deletes(staged.filter((entry) => entry.enabled && entry.status !== 'done'));
   const failedCount = staged.filter((entry) => entry.status === 'failed').length;
-  const busy = phase === 'thinking' || phase === 'applying';
+
+  function closeError() {
+    setBlocked(null);
+    clearError(id);
+    // Typed words are back in the composer by now.
+    clearReturned(id);
+  }
 
   function openInstructions() {
     haptics.tap();
@@ -428,16 +320,20 @@ export function AssistantChat<S extends StagedBase>({ adapter, autoListen = fals
     setAttaching(true);
   }
 
+  /** A fresh page. If this one is still working, it carries on and shows in the dock. */
   function startOver() {
-    if (busy) return;
     haptics.tap();
-    setTurns([]);
-    setStaged([]);
-    setApplied(false);
+    newChat(chatKey);
+    setBlankId(randomUuid());
     setDraft('');
     setImage(null);
-    setPlanImage(null);
     setAttached([]);
+  }
+
+  function openHistory() {
+    haptics.tap();
+    Keyboard.dismiss();
+    router.push({ pathname: '/assistant-history', params: { key: chatKey } });
   }
 
   const detailEntry = detailId ? staged.find((entry) => entry.id === detailId) : undefined;
@@ -451,8 +347,13 @@ export function AssistantChat<S extends StagedBase>({ adapter, autoListen = fals
           headerTitle: () => <HeaderTitle title={adapter.title} subtitle={adapter.subtitle} />,
           headerRight: () => (
             <View className="flex-row items-center">
-              <HeaderButton icon="tune-variant" label={instructions ? 'Custom instructions, on' : 'Custom instructions'} dot={!!instructions} onPress={openInstructions} />
-              {turns.length ? <HeaderButton icon="square-edit-outline" label="New conversation" disabled={busy} onPress={startOver} /> : null}
+              <HeaderButton icon="history" label="History" onPress={openHistory} />
+              {/* The + menu has the instructions too, so a conversation gives this spot to New. */}
+              {turns.length || sent ? (
+                <HeaderButton icon="square-edit-outline" label="New conversation" onPress={startOver} />
+              ) : (
+                <HeaderButton icon="tune-variant" label={instructions ? 'Custom instructions, on' : 'Custom instructions'} dot={!!instructions} onPress={openInstructions} />
+              )}
             </View>
           ),
         }}
@@ -475,7 +376,7 @@ export function AssistantChat<S extends StagedBase>({ adapter, autoListen = fals
             return (
               <View key={turn.id} style={{ gap: 14 }}>
                 <Animated.View entering={FadeInDown.duration(220)}>
-                  <UserMessage text={turn.request} voice={turn.voice} image={turn.image} attached={turn.attached} />
+                  <UserMessage text={turn.request} voice={turn.voice} image={turn.image} hadImage={turn.hadImage} attached={turn.attached} />
                 </Animated.View>
                 {turn.lookups.length ? <LookupList lookups={turn.lookups} /> : null}
                 <Animated.View entering={FadeIn.delay(80).duration(240)}>
@@ -486,23 +387,31 @@ export function AssistantChat<S extends StagedBase>({ adapter, autoListen = fals
                     <PlanCard
                       adapter={adapter}
                       staged={staged}
+                      looks={conversation?.looks ?? {}}
                       applied={applied}
                       phase={phase}
                       enabledCount={enabledCount}
                       failedCount={failedCount}
-                      onToggle={(id) => setStaged((current) => current.map((item) => (item.id === id ? { ...item, enabled: !item.enabled } : item)))}
+                      onToggle={(entryId) => toggleEntry(id, entryId)}
                       onDetails={
                         adapter.details
-                          ? (id) => {
+                          ? (entryId) => {
                               haptics.tap();
-                              setDetailId(id);
+                              setDetailId(entryId);
                             }
                           : undefined
                       }
-                      onApply={() => (deletes ? setConfirmDelete(true) : void apply())}
-                      onDiscard={() => setStaged([])}
+                      onApply={() => (deletes ? setConfirmDelete(true) : apply())}
+                      onDiscard={() => discardPlan(id)}
                     />
                   </Animated.View>
+                ) : turn.changes?.length ? (
+                  <ChangeLog changes={turn.changes} />
+                ) : null}
+                {last && phase === 'idle' && !staged.length && (turn.unfinished || turn.changes?.some((change) => change.status === 'waiting')) && !turn.voice ? (
+                  <View style={{ paddingLeft: 30, alignItems: 'flex-start' }}>
+                    <CardButton icon="refresh" label="Ask again" tonal onPress={() => send(turn.request)} />
+                  </View>
                 ) : null}
                 {last && turn.dropped.length ? (
                   <View className="flex-row" style={{ gap: 8, paddingLeft: 30 }}>
@@ -542,8 +451,9 @@ export function AssistantChat<S extends StagedBase>({ adapter, autoListen = fals
             onPickImage={(source) => void pickImage(source)}
             onRemoveImage={() => setImage(null)}
             onInstructions={openInstructions}
-            level={phase === 'recording' ? meterToLevel(recording.metering) : 0}
-            seconds={seconds}
+            recorder={recorder}
+            onHeard={heard}
+            onStop={() => stop(id)}
             onSend={() => send()}
             onMic={() => void startListening()}
             onCancelMic={() => void cancelListening()}
@@ -568,7 +478,7 @@ export function AssistantChat<S extends StagedBase>({ adapter, autoListen = fals
             index: Math.max(0, staged.indexOf(detailEntry)),
             total: staged.length,
             locked: applied || phase !== 'idle',
-            onToggle: () => setStaged((current) => current.map((item) => (item.id === detailEntry.id ? { ...item, enabled: !item.enabled } : item))),
+            onToggle: () => toggleEntry(id, detailEntry.id),
             onClose: () => setDetailId(null),
           })
         : null}
@@ -579,19 +489,20 @@ export function AssistantChat<S extends StagedBase>({ adapter, autoListen = fals
         confirmLabel="Apply and delete"
         dismissLabel="Cancel"
         onDismiss={() => setConfirmDelete(false)}
-        onConfirm={() => void apply()}
+        onConfirm={apply}
       />
       <NativeAlert
         visible={error != null}
         title={adapter.title}
         message={error?.message ?? ''}
-        confirmLabel={error?.kind === 'permission' ? 'Open settings' : error?.kind === 'ai-setup' ? 'AI settings' : 'OK'}
+        confirmLabel={error?.kind === 'permission' ? 'Open settings' : error?.kind === 'ai-setup' ? 'AI settings' : error?.kind === 'resend' ? 'Send again' : 'OK'}
         dismissLabel={error?.kind === 'retry' ? undefined : 'Cancel'}
-        onDismiss={() => setError(null)}
+        onDismiss={closeError}
         onConfirm={() => {
           const kind = error?.kind;
-          setError(null);
-          if (kind === 'permission') void Linking.openSettings();
+          closeError();
+          if (kind === 'resend' && voiceRetry) submit(voiceRetry.request);
+          else if (kind === 'permission') void Linking.openSettings();
           else if (kind === 'ai-setup') router.push('/settings/ai');
         }}
       />
@@ -632,30 +543,6 @@ function HeaderButton({ icon, label, dot, disabled, onPress }: { icon: IconName;
       <MaterialCommunityIcons name={icon} size={22} color={colors.text} />
       {dot ? <View style={{ position: 'absolute', top: 10, right: 9, width: 8, height: 8, borderRadius: 4, backgroundColor: colors.accent }} /> : null}
     </Pressable>
-  );
-}
-
-/** The assistant's mark: the AI spark in the accent colour. While the AI works it turns and breathes. */
-function AssistantMark({ size, working = false }: { size: number; working?: boolean }) {
-  const { colors } = useTheme();
-  const turn = useSharedValue(0);
-  const scale = useSharedValue(1);
-  useEffect(() => {
-    if (working) {
-      turn.set(withRepeat(withTiming(360, { duration: 2200, easing: Easing.inOut(Easing.cubic), reduceMotion: ReduceMotion.System }), -1));
-      scale.set(withRepeat(withTiming(0.82, { duration: 550, reduceMotion: ReduceMotion.System }), -1, true));
-    } else {
-      cancelAnimation(turn);
-      cancelAnimation(scale);
-      turn.set(withTiming(0, { duration: 300 }));
-      scale.set(withTiming(1, { duration: 200 }));
-    }
-  }, [working, turn, scale]);
-  const spin = useAnimatedStyle(() => ({ transform: [{ rotate: `${turn.get()}deg` }, { scale: scale.get() }] }));
-  return (
-    <Animated.View style={[{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }, spin]}>
-      <MaterialCommunityIcons name={AI_ICON.icon} size={size} color={colors.accent} />
-    </Animated.View>
   );
 }
 
@@ -782,7 +669,7 @@ function AttachedChips({ items, onRemove }: { items: AttachOption[]; onRemove?: 
   );
 }
 
-function UserMessage({ text, voice, image, attached }: { text: string; voice: boolean; image?: Picked; attached: AttachOption[] }) {
+function UserMessage({ text, voice, image, hadImage, attached }: { text: string; voice: boolean; image?: Picked; hadImage?: boolean; attached: AttachOption[] }) {
   const { colors } = useTheme();
   const scale = image ? Math.min(220 / image.width, 220 / image.height, 1) : 1;
   return (
@@ -791,6 +678,12 @@ function UserMessage({ text, voice, image, attached }: { text: string; voice: bo
         <View className="flex-row items-center" style={{ gap: 4, paddingRight: 4 }}>
           <MaterialCommunityIcons name="microphone" size={13} color={colors.text3} />
           <Text style={{ fontSize: 12, fontWeight: '500', color: colors.text3 }}>Voice</Text>
+        </View>
+      ) : null}
+      {hadImage && !image ? (
+        <View className="flex-row items-center" style={{ gap: 4, paddingRight: 4 }}>
+          <MaterialCommunityIcons name="image-outline" size={13} color={colors.text3} />
+          <Text style={{ fontSize: 12, fontWeight: '500', color: colors.text3 }}>Photo</Text>
         </View>
       ) : null}
       {attached.length ? <AttachedChips items={attached} /> : null}
@@ -892,6 +785,7 @@ function Thinking({ label }: { label: string }) {
 function PlanCard<S extends StagedBase>({
   adapter,
   staged,
+  looks,
   applied,
   phase,
   enabledCount,
@@ -903,6 +797,7 @@ function PlanCard<S extends StagedBase>({
 }: {
   adapter: AssistantAdapter<S>;
   staged: S[];
+  looks: Record<string, ActionLook>;
   applied: boolean;
   phase: Phase;
   enabledCount: number;
@@ -939,7 +834,7 @@ function PlanCard<S extends StagedBase>({
         <PlanRow
           key={entry.id}
           entry={entry}
-          look={adapter.describe(entry)}
+          look={looks[entry.id] ?? adapter.describe(entry)}
           extra={adapter.detailLine?.(entry)}
           divider={index > 0}
           locked={locked}
@@ -1078,6 +973,38 @@ function PlanRow({
   );
 }
 
+const OUTCOME: Record<ChangeRecord['status'], { icon: IconName; label: string }> = {
+  done: { icon: 'check', label: 'Applied' },
+  failed: { icon: 'alert-circle-outline', label: 'Failed' },
+  skipped: { icon: 'minus', label: 'Left out' },
+  waiting: { icon: 'minus', label: 'Not applied' },
+};
+
+/** A plan from earlier in the conversation: what it changed, for the record. */
+function ChangeLog({ changes }: { changes: ChangeRecord[] }) {
+  const { colors } = useTheme();
+  return (
+    <View style={{ marginLeft: 30, borderRadius: 24, borderCurve: 'continuous', paddingVertical: 6, backgroundColor: colors.surfaceContainerLow, borderWidth: 1, borderColor: colors.separator }}>
+      {changes.map((change, index) => {
+        const quiet = change.status === 'waiting' || change.status === 'skipped';
+        const tone = change.status === 'done' ? colors.green : change.status === 'failed' ? colors.danger : colors.text3;
+        return (
+          <View key={index} accessible accessibilityLabel={`${OUTCOME[change.status].label}: ${change.title}`} style={{ flexDirection: 'row', gap: 12, paddingHorizontal: 16, paddingVertical: 8 }}>
+            <MaterialCommunityIcons name={change.icon as IconName} size={18} color={quiet ? colors.text3 : change.danger ? colors.danger : colors.accent} style={{ marginTop: 1 }} />
+            <View style={{ flex: 1, gap: 1 }}>
+              <Text numberOfLines={2} style={{ fontSize: 14, lineHeight: 19, fontWeight: '500', color: quiet ? colors.text2 : colors.text }}>
+                {change.title}
+              </Text>
+              <Text style={{ fontSize: 13, lineHeight: 18, color: quiet ? colors.text3 : tone }}>{change.result ?? OUTCOME[change.status].label}</Text>
+            </View>
+            <MaterialCommunityIcons name={OUTCOME[change.status].icon} size={18} color={tone} style={{ marginTop: 1 }} />
+          </View>
+        );
+      })}
+    </View>
+  );
+}
+
 /** M3 checkbox: filled primary with a check when on. */
 function Checkbox({ checked, disabled }: { checked: boolean; disabled?: boolean }) {
   const { colors } = useTheme();
@@ -1162,8 +1089,9 @@ function Composer<S extends StagedBase>({
   attached,
   onRemoveAttached,
   onAttach,
-  level,
-  seconds,
+  recorder,
+  onHeard,
+  onStop,
   onSend,
   onPickImage,
   onRemoveImage,
@@ -1181,8 +1109,11 @@ function Composer<S extends StagedBase>({
   attached: AttachOption[];
   onRemoveAttached: (id: string) => void;
   onAttach: () => void;
-  level: number;
-  seconds: number;
+  recorder: AudioRecorder;
+  /** Each level reading, in dBFS. */
+  onHeard: (db: number) => void;
+  /** Stop the request the AI is working on. */
+  onStop: () => void;
   onSend: () => void;
   onPickImage: (source: 'library' | 'camera') => void;
   onRemoveImage: () => void;
@@ -1209,19 +1140,7 @@ function Composer<S extends StagedBase>({
   if (listening) {
     return (
       <Animated.View entering={FadeIn.duration(180)} style={card}>
-        <View className="flex-row items-center" style={{ height: 40, paddingHorizontal: 12, gap: 8 }}>
-          <Text style={{ flex: 1, fontSize: 15, fontWeight: '500', color: colors.onPrimaryContainer }}>{phase === 'starting' ? 'Getting the mic ready…' : 'Listening'}</Text>
-          <Text style={{ fontSize: 15, fontWeight: '600', color: colors.onPrimaryContainer, fontVariant: ['tabular-nums'], opacity: phase === 'recording' ? 1 : 0.4 }}>
-            {`${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`}
-          </Text>
-        </View>
-        <View className="flex-row items-center" style={{ gap: 8, paddingTop: 4 }}>
-          <RoundButton icon="close" label="Cancel" background={withAlpha(colors.onPrimaryContainer, 0.12)} color={colors.onPrimaryContainer} onPress={onCancelMic} />
-          <View style={{ flex: 1, alignItems: 'center' }}>
-            <VoiceBars level={level} live={phase === 'recording'} />
-          </View>
-          <RoundButton icon="arrow-up" label="Send voice request" background={colors.accent} color={colors.onAccent} disabled={phase !== 'recording'} onPress={onFinishMic} />
-        </View>
+        <Listening recorder={recorder} live={phase === 'recording'} onHeard={onHeard} onCancel={onCancelMic} onFinish={onFinishMic} />
       </Animated.View>
     );
   }
@@ -1290,9 +1209,20 @@ function Composer<S extends StagedBase>({
         </Pressable>
         <View style={{ flex: 1 }} />
         {busy ? (
-          <View style={{ width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.surfaceContainerHighest }}>
-            <LoadingSpinner size={24} />
-          </View>
+          <Pressable
+            onPress={() => {
+              haptics.tap();
+              onStop();
+            }}
+            disabled={phase !== 'thinking'}
+            accessibilityRole="button"
+            accessibilityLabel={phase === 'thinking' ? 'Stop' : 'Applying'}
+            style={{ width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.surfaceContainerHighest }}>
+            <LoadingSpinner size={phase === 'thinking' ? 36 : 24} />
+            {phase === 'thinking' ? (
+              <View style={{ position: 'absolute', width: 10, height: 10, borderRadius: 2.5, backgroundColor: colors.onAccent }} />
+            ) : null}
+          </Pressable>
         ) : (
           <Animated.View key={canSend ? 'send' : 'mic'} entering={ZoomIn.springify().damping(16).stiffness(320)}>
             <RoundButton
@@ -1306,6 +1236,53 @@ function Composer<S extends StagedBase>({
         )}
       </View>
     </View>
+  );
+}
+
+/**
+ * The composer while the mic is on. It reads the recorder itself: that is
+ * twelve updates a second, which would otherwise redraw the whole chat.
+ */
+function Listening({
+  recorder,
+  live,
+  onHeard,
+  onCancel,
+  onFinish,
+}: {
+  recorder: AudioRecorder;
+  live: boolean;
+  onHeard: (db: number) => void;
+  onCancel: () => void;
+  onFinish: () => void;
+}) {
+  const { colors } = useTheme();
+  const status = useRecorderStatus(recorder, live);
+  const seconds = Math.floor(status.durationMillis / 1000);
+  useEffect(() => {
+    if (status.isRecording && typeof status.metering === 'number') onHeard(status.metering);
+  }, [status, onHeard]);
+  const finish = useRef(onFinish);
+  useEffect(() => {
+    finish.current = onFinish;
+  });
+  useEffect(() => {
+    if (live && seconds >= MAX_SECONDS) finish.current();
+  }, [live, seconds]);
+  return (
+    <>
+      <View className="flex-row items-center" style={{ height: 40, paddingHorizontal: 12, gap: 8 }}>
+        <Text style={{ flex: 1, fontSize: 15, fontWeight: '500', color: colors.onPrimaryContainer }}>{live ? 'Listening' : 'Getting the mic ready…'}</Text>
+        <Text style={{ fontSize: 15, fontWeight: '600', color: colors.onPrimaryContainer, fontVariant: ['tabular-nums'], opacity: live ? 1 : 0.4 }}>{formatRecordingClock(seconds)}</Text>
+      </View>
+      <View className="flex-row items-center" style={{ gap: 8, paddingTop: 4 }}>
+        <RoundButton icon="close" label="Cancel" background={withAlpha(colors.onPrimaryContainer, 0.12)} color={colors.onPrimaryContainer} onPress={onCancel} />
+        <View style={{ flex: 1, alignItems: 'center' }}>
+          <VoiceBars level={live ? meterToLevel(status.metering) : 0} live={live} />
+        </View>
+        <RoundButton icon="arrow-up" label="Send voice request" background={colors.accent} color={colors.onAccent} disabled={!live} onPress={onFinish} />
+      </View>
+    </>
   );
 }
 

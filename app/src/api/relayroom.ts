@@ -129,9 +129,13 @@ async function requestJson<T>(
   conn: Connection,
   method: 'GET' | 'POST',
   path: string,
-  body?: unknown
+  body?: unknown,
+  signal?: AbortSignal
 ): Promise<T> {
   const controller = new AbortController();
+  const stop = () => controller.abort();
+  if (signal?.aborted) stop();
+  signal?.addEventListener('abort', stop);
   const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
   let response: Response;
   try {
@@ -146,7 +150,8 @@ async function requestJson<T>(
       body: body === undefined ? undefined : JSON.stringify(body),
       signal: controller.signal,
     });
-  } catch {
+  } catch (error) {
+    if (signal?.aborted) throw error;
     const timedOut = controller.signal.aborted;
     throw new RelayroomError(
       timedOut
@@ -157,6 +162,7 @@ async function requestJson<T>(
     );
   } finally {
     clearTimeout(timer);
+    signal?.removeEventListener('abort', stop);
   }
 
   const text = await response.text();
@@ -344,7 +350,7 @@ export function relayroomTarget(id: string): { provider?: string; model: string 
   return { provider: id.slice(0, slash), model: id.slice(slash + 1) };
 }
 
-export async function relayroomGenerate(conn: Connection, input: RelayroomGenerateInput): Promise<RelayroomGenerateResult> {
+export async function relayroomGenerate(conn: Connection, input: RelayroomGenerateInput, signal?: AbortSignal): Promise<RelayroomGenerateResult> {
   const request: GenerateRequest = {
     ...relayroomTarget(input.model),
     // `auto` is the gateway default, so leave it out of the body.
@@ -367,7 +373,7 @@ export async function relayroomGenerate(conn: Connection, input: RelayroomGenera
     stream: false,
     tags: { app: 'patchwork', ...input.tags },
   };
-  const response = await requestJson<GenerateResponse>(conn, 'POST', '/generate', request);
+  const response = await requestJson<GenerateResponse>(conn, 'POST', '/generate', request, signal);
   const output = response.output;
   const text =
     output.json !== undefined && output.json !== null ? JSON.stringify(output.json) : (output.text ?? '');

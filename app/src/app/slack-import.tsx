@@ -1,4 +1,4 @@
-import { MaterialCommunityIcons } from '@expo/vector-icons';
+import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { Stack, router } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
 import { Fragment, useMemo, useState } from 'react';

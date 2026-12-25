@@ -1,5 +1,6 @@
-import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { type ComponentProps, useEffect, useState } from 'react';
+import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
+import type { AudioRecorder } from 'expo-audio';
+import { type ComponentProps, useEffect, useRef, useState } from 'react';
 import Animated, {
   ReduceMotion,
   useAnimatedStyle,
@@ -13,7 +14,7 @@ import { GlassIconButton } from '@/components/ui/glass-button';
 import { useLiquidGlass } from '@/components/ui/glass-surface';
 import { ElasticPressable, useSpringValue } from '@/components/ui/motion';
 import { haptics } from '@/lib/haptics';
-import { formatRecordingClock } from '@/lib/voice-recording';
+import { MAX_SECONDS, formatRecordingClock, meterToLevel, useRecorderStatus } from '@/lib/voice-recording';
 import { Text, View } from '@/tw';
 
 const BARS = 44;
@@ -57,6 +58,46 @@ export function Waveform({ level, tick, active }: { level: number; tick: number;
           />
         );
       })}
+    </View>
+  );
+}
+
+/**
+ * The clock and level meter of a live recording. It reads the recorder
+ * itself, twelve times a second, so only this redraws and not the sheet.
+ */
+export function RecorderMeter({
+  recorder,
+  live,
+  paused,
+  onHeard,
+  onLimit,
+}: {
+  recorder: AudioRecorder;
+  live: boolean;
+  paused: boolean;
+  /** Each level reading, in dBFS. */
+  onHeard: (db: number) => void;
+  /** The recording reached the longest it may be. */
+  onLimit: () => void;
+}) {
+  const status = useRecorderStatus(recorder, live);
+  const seconds = Math.floor(status.durationMillis / 1000);
+  useEffect(() => {
+    if (status.isRecording && typeof status.metering === 'number') onHeard(status.metering);
+  }, [status, onHeard]);
+  const limit = useRef(onLimit);
+  useEffect(() => {
+    limit.current = onLimit;
+  });
+  // By recorded time, so a pause doesn't eat into it.
+  useEffect(() => {
+    if (live && seconds >= MAX_SECONDS) limit.current();
+  }, [live, seconds]);
+  return (
+    <View style={{ paddingHorizontal: 24, paddingTop: 28, gap: 24 }}>
+      <RecordingClock seconds={seconds} remaining={MAX_SECONDS - seconds} state={live ? (paused ? 'paused' : 'recording') : 'idle'} />
+      <Waveform level={live && !paused ? meterToLevel(status.metering) : 0} tick={status.durationMillis} active={live && !paused} />
     </View>
   );
 }

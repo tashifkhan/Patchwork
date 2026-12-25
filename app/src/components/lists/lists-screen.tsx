@@ -1,4 +1,4 @@
-import { MaterialCommunityIcons } from '@expo/vector-icons';
+import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { Stack, router } from 'expo-router';
 import { type ComponentProps, useRef } from 'react';
 import { Pressable, View as RNView } from 'react-native';

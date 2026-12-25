@@ -1,7 +1,6 @@
 import type { Task } from '@/api/types';
 import { planFromLists, type ImportPlan } from '@/lib/backup';
 import { shorthandToRrule } from '@/lib/recurrence';
-import { flattenTasks } from '@/features/tasks/task-buckets';
 import type { TextTask } from '@/lib/task-text';
 
 /**
@@ -161,5 +160,3 @@ function sharedDue(date?: string, time?: string): string | null {
 export function listToShareFrames(name: string, tasks: Task[]) {
   return shareFrames(buildSharePayload(name, tasks));
 }
-
-export const countTasks = (tasks: Task[]) => flattenTasks(tasks).length;

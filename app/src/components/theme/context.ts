@@ -19,8 +19,3 @@ export const ThemeContext = createContext<ThemeContextValue>({
 export function useTheme(): ThemeContextValue {
   return useContext(ThemeContext);
 }
-
-/** Convenience accessor for just the color tokens. */
-export function useThemeColors(): ThemeColors {
-  return useContext(ThemeContext).colors;
-}

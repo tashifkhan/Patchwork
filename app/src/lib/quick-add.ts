@@ -92,9 +92,3 @@ function parseTime(word: string) {
   }
   return { hours, minutes };
 }
-
-/** True when the title holds shorthand worth hinting about while typing. */
-export function hasQuickAddTokens(input: string) {
-  const parsed = parseQuickAdd(input);
-  return parsed.kind === 'list' || parsed.rrule != null || parsed.due_at != null || parsed.tags.length > 0;
-}

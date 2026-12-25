@@ -1,11 +1,10 @@
-import { MaterialCommunityIcons } from '@expo/vector-icons';
+import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import {
   requestRecordingPermissionsAsync,
   setAudioModeAsync,
   useAudioRecorder,
   } from 'expo-audio';
 import { useKeepAwake } from 'expo-keep-awake';
-import { router } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Linking, Modal, Pressable } from 'react-native';
 import Animated, { FadeIn, SlideInDown } from 'react-native-reanimated';
@@ -24,20 +23,19 @@ import {
   checkConnection,
   isNetworkError,
 } from '@/features/sync/connectivity';
+import { runInBackground } from '@/lib/background-work';
 import { haptics } from '@/lib/haptics';
+import { openFromSheet } from '@/lib/sheet-exit';
 import { COLLAPSE_OUT, DURATION, EASING, EXPAND_IN } from '@/lib/motion';
 import {
-  MAX_SECONDS,
   RECORDING,
   RECORDING_MIME_TYPE,
   SPEECH_DB,
-  meterToLevel,
   prepareWithTimeout,
-  useRecorderStatus,
 } from '@/lib/voice-recording';
 import { Text, TextInput, View } from '@/tw';
 
-import { RecorderControls, RecordingClock, Waveform } from './recorder-ui';
+import { RecorderControls, RecorderMeter } from './recorder-ui';
 
 type Phase = 'starting' | 'recording' | 'working' | 'review' | 'error';
 type ErrorKind = 'retry' | 'permission' | 'ai-setup' | 'network';
@@ -67,7 +65,8 @@ export function VoiceDumpSheet({
   const [transcript, setTranscript] = useState('');
   const [showTranscript, setShowTranscript] = useState(false);
   const [paused, setPaused] = useState(false);
-  const status = useRecorderStatus(recorder, phase === 'recording');
+  // A recording the AI hasn't answered yet. Kept through a failure, so nobody has to say it all again.
+  const [unsent, setUnsent] = useState<string | null>(null);
   // True once record() ran: the recorder can't be queried while it's still preparing.
   const started = useRef(false);
   const cancelled = useRef(false);
@@ -83,6 +82,7 @@ export function VoiceDumpSheet({
     cancelled.current = false;
     peakDb.current = null;
     setMessage(null);
+    setUnsent(null);
     setErrorKind('retry');
     setShowTranscript(false);
     setPaused(false);
@@ -155,6 +155,7 @@ export function VoiceDumpSheet({
     setPhase('starting');
     setRefined('');
     setTranscript('');
+    setUnsent(null);
     onClose();
   }
 
@@ -174,10 +175,18 @@ export function VoiceDumpSheet({
       return;
     }
     haptics.tap();
+    await transcribe(uri);
+  }
+
+  async function transcribe(uri: string) {
+    setUnsent(uri);
     setPhase('working');
     try {
-      const result = await transcribeBrainDump({ uri, mimeType: RECORDING_MIME_TYPE });
+      const result = await runInBackground({ title: 'Brain dump', text: 'Cleaning up what you said…', href: '/brain-dump', retry: true }, () =>
+        transcribeBrainDump({ uri, mimeType: RECORDING_MIME_TYPE })
+      );
       if (cancelled.current) return;
+      setUnsent(null);
       if (!result.refined) {
         haptics.error();
         fail('retry', "The AI couldn't make out any words. Try again a little closer to the phone.");
@@ -216,22 +225,9 @@ export function VoiceDumpSheet({
 
   useEffect(() => () => void release(), [release]);
 
-  useEffect(() => {
-    if (status.isRecording && typeof status.metering === 'number') {
-      peakDb.current = Math.max(peakDb.current ?? -160, status.metering);
-    }
-  }, [status.isRecording, status.metering]);
-
-  const seconds = Math.floor(status.durationMillis / 1000);
-  const remaining = MAX_SECONDS - seconds;
-  const finishRef = useRef(finish);
-  useEffect(() => {
-    finishRef.current = finish;
-  });
-  // Stop at the limit by recorded time, so a pause doesn't eat into it.
-  useEffect(() => {
-    if (phase === 'recording' && seconds >= MAX_SECONDS) void finishRef.current();
-  }, [phase, seconds]);
+  const heard = useCallback((db: number) => {
+    peakDb.current = Math.max(peakDb.current ?? -160, db);
+  }, []);
 
   const recording = phase === 'recording';
   const reviewing = phase === 'review';
@@ -268,7 +264,7 @@ export function VoiceDumpSheet({
         <Pressable
           onPress={() => {
             // A tap outside only closes when there's nothing to lose.
-            if (phase === 'error') void close();
+            if (phase === 'error' && !unsent) void close();
           }}
           accessibilityLabel="Cancel voice brain dump"
           style={{ flex: 1, backgroundColor: 'transparent', justifyContent: 'flex-end' }}>
@@ -347,18 +343,7 @@ export function VoiceDumpSheet({
               phase === 'error' ? (
                 <View style={{ height: 24 }} />
               ) : (
-              <View style={{ paddingHorizontal: 24, paddingTop: 28, gap: 24 }}>
-                <RecordingClock
-                  seconds={seconds}
-                  remaining={remaining}
-                  state={recording ? (paused ? 'paused' : 'recording') : 'idle'}
-                />
-                <Waveform
-                  level={recording && !paused ? meterToLevel(status.metering) : 0}
-                  tick={status.durationMillis}
-                  active={recording && !paused}
-                />
-              </View>
+              <RecorderMeter recorder={recorder} live={recording} paused={paused} onHeard={heard} onLimit={() => void finish()} />
               )
             )}
 
@@ -375,7 +360,7 @@ export function VoiceDumpSheet({
             ) : (
               <View className="flex-row items-center px-6" style={{ gap: 12, paddingTop: 20 }}>
               <SheetButton
-                label={reviewing ? 'Discard' : 'Cancel'}
+                label={reviewing || (phase === 'error' && unsent) ? 'Discard' : 'Cancel'}
                 tone="tonal"
                 onPress={() => void close()}
               />
@@ -388,14 +373,17 @@ export function VoiceDumpSheet({
                       ? 'cog-outline'
                       : errorKind === 'ai-setup'
                         ? 'star-four-points-outline'
-                        : errorKind === 'network'
+                        : unsent
+                          ? 'refresh'
+                          : errorKind === 'network'
                           ? 'wifi-refresh'
                           : 'microphone'
                   }
-                  label={errorKind === 'permission' ? 'Open settings' : errorKind === 'ai-setup' ? 'AI settings' : 'Try again'}
+                  label={errorKind === 'permission' ? 'Open settings' : errorKind === 'ai-setup' ? 'AI settings' : unsent ? 'Send again' : 'Try again'}
                   onPress={() => {
                     if (errorKind === 'permission') void Linking.openSettings();
-                    else if (errorKind === 'ai-setup') void close().then(() => router.push('/settings/ai'));
+                    else if (errorKind === 'ai-setup') void close().then(() => openFromSheet('/settings/ai'));
+                    else if (unsent) void transcribe(unsent);
                     else void start();
                   }}
                 />

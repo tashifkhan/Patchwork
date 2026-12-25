@@ -1,4 +1,4 @@
-import { MaterialCommunityIcons } from '@expo/vector-icons';
+import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Keyboard, Pressable, RefreshControl, type ScrollView } from 'react-native';
 import { GestureDetector, LegacyScrollView } from 'react-native-gesture-handler';
@@ -113,9 +113,8 @@ export function BoardColumn({
     } catch (cause) {
       haptics.error();
       setError(cause instanceof Error ? cause.message : 'Could not create the card.');
-    } finally {
-      setSaving(false);
     }
+    setSaving(false);
   }
 
   return (

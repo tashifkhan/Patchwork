@@ -1,26 +1,15 @@
-import { MaterialCommunityIcons } from '@expo/vector-icons';
+import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { useMemo, useState } from 'react';
 import { FlatList, Modal, Pressable } from 'react-native';
 import Animated, { FadeIn, SlideInDown } from 'react-native-reanimated';
 
 import { useTheme } from '@/components/theme/context';
 import { sheetOverlayStyle, useSheetPanel } from '@/components/ui/sheet-panel';
+import type { AttachOption } from '@/features/assistant/types';
 import { haptics } from '@/lib/haptics';
 import { DURATION, EASING } from '@/lib/motion';
 import { withAlpha } from '@/lib/theme';
 import { Text, TextInput, View } from '@/tw';
-
-type IconName = React.ComponentProps<typeof MaterialCommunityIcons>['name'];
-
-/** Something the user can hand the assistant in full: a to-do, a list, a card, an issue, a day. */
-export interface AttachOption {
-  id: string;
-  title: string;
-  subtitle?: string;
-  icon: IconName;
-  /** Section it's listed under, e.g. "To-dos" or "Lists". */
-  group: string;
-}
 
 /**
  * Pick things to attach to the next message. Search narrows every group at

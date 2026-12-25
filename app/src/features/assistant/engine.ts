@@ -188,6 +188,8 @@ export async function runAssistantLoop<Env>(input: {
   generate: (prompt: string, round: number) => Promise<string>;
   /** Called as each look-up finishes, for the chat's "Looking at…" line. */
   onLookup?: (record: LookupRecord) => void;
+  /** Stops between rounds and look-ups. */
+  signal?: AbortSignal;
 }): Promise<LoopResult> {
   const lookups: LookupRecord[] = [];
   let typed = 'text' in input.request ? input.request.text : undefined;
@@ -210,6 +212,7 @@ export async function runAssistantLoop<Env>(input: {
       final,
     });
     const envelope = parseEnvelope(await input.generate(prompt, round));
+    input.signal?.throwIfAborted();
     if (voice) {
       // Nothing heard: stop here, whatever else the model wrote.
       if (!envelope.transcript) return { transcript: '', reply: '', actions: [], lookups };
@@ -229,6 +232,7 @@ export async function runAssistantLoop<Env>(input: {
       } catch (error) {
         result = `Failed: ${error instanceof Error ? error.message : 'unknown error'}`;
       }
+      input.signal?.throwIfAborted();
       const record = { call, result };
       lookups.push(record);
       input.onLookup?.(record);

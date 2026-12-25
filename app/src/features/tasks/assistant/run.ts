@@ -65,6 +65,7 @@ export async function askTaskAssistant(input: {
   current: TaskAction[];
   instructions?: string;
   onLookup?: (record: LookupRecord) => void;
+  signal?: AbortSignal;
 }): Promise<TaskAssistantAnswer> {
   const voice = 'audioUri' in input.request;
   const media =
@@ -83,8 +84,9 @@ export async function askTaskAssistant(input: {
     current: input.current,
     instructions: input.instructions,
     onLookup: input.onLookup,
+    signal: input.signal,
     // The voice note goes once; a photo goes every round so the model can keep reading it.
-    generate: (prompt, round) => generateAssistantJson(prompt, voice && round > 0 ? undefined : media),
+    generate: (prompt, round) => generateAssistantJson(prompt, voice && round > 0 ? undefined : media, input.signal),
   });
   if (voice && !result.transcript) return { transcript: '', reply: '', actions: [], dropped: [], lookups: result.lookups };
   const plan = parseTaskActions(result.actions, input.env.context);

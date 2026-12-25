@@ -1,6 +1,4 @@
-import { generateText } from 'ai';
 
-import { languageModelFor, reasoningOptions } from '@/api/ai-providers';
 import { ApiError } from '@/api/error';
 import { RELAYROOM_DEFAULT_URL, relayroomGenerate } from '@/api/relayroom';
 import type { AiDraftRequest, AiGeneratedTask, AiRefineRequest, AiTasksResponse, TaskList } from '@/api/types';
@@ -13,10 +11,20 @@ import { isOnDevice } from '@/features/ai/on-device-ai';
 import { assertSafeAiBaseUrl } from '@/lib/secure-url';
 import { useSettingsStore } from '@/stores/settings-store';
 
-type Attachment = { kind: 'image' | 'audio'; mimeType: string; data: string };
+/**
+ * A file to send with a prompt. It is read in native code, as whichever form
+ * the model's client wants: turning a five minute recording into base64 one
+ * character at a time froze the app for seconds.
+ */
+interface Attachment {
+  kind: 'image' | 'audio';
+  mimeType: string;
+  base64: () => Promise<string>;
+  bytes: () => Promise<Uint8Array>;
+}
 
 /** Tags each request in RelayRoom's Usage view. */
-type Feature = 'draft' | 'refine' | 'photo-import' | 'dictation' | 'brain-dump' | 'board-assistant' | 'assistant';
+type Feature = 'draft' | 'refine' | 'photo-import' | 'dictation' | 'brain-dump' | 'assistant';
 
 /** Voice notes are short; this keeps the request well under provider inline limits. */
 const MAX_AUDIO_BYTES = 15 * 1024 * 1024;
@@ -75,63 +83,48 @@ export function imageBlocker(): string | null {
  * one answers.
  */
 export async function dictateTasks(input: DictationInput): Promise<AiTasksResponse> {
-  const response = await fetch(input.uri);
-  const bytes = await response.arrayBuffer();
-  if (bytes.byteLength === 0) throw new ApiError(400, 'The recording is empty. Try again and speak a little longer.');
-  if (bytes.byteLength > MAX_AUDIO_BYTES) {
-    throw new ApiError(413, 'That recording is too long. Keep voice notes under about five minutes.');
-  }
+  const recording = await readAudioAttachment(input.uri, input.mimeType);
   const prompt = buildDictationPrompt(input.availableLists ?? [], input.availableTags ?? []);
-  const responseText = await generateModelJson(prompt, {
-    kind: 'audio',
-    mimeType: input.mimeType,
-    data: bytesToBase64(bytes),
-  }, 'dictation');
+  const responseText = await generateModelJson(prompt, recording, 'dictation');
   // Belt and braces against hallucinated to-dos: no heard speech, no tasks.
   if (heardNothing(responseText)) return { tasks: [] };
   return { tasks: parseTaskJson(responseText, input.availableLists, input.availableTags) };
 }
 
-/**
- * A voice note as an AI attachment, after the same size checks dictation
- * uses. For features outside this file (the board assistant).
- */
-export async function readAudioAttachment(uri: string, mimeType: string): Promise<Attachment> {
-  const response = await fetch(uri);
-  const bytes = await response.arrayBuffer();
-  if (bytes.byteLength === 0) throw new ApiError(400, 'The recording is empty. Try again and speak a little longer.');
-  if (bytes.byteLength > MAX_AUDIO_BYTES) {
-    throw new ApiError(413, 'That recording is too long. Keep voice notes under about five minutes.');
-  }
-  return { kind: 'audio', mimeType, data: bytesToBase64(bytes) };
+async function readAttachment(kind: Attachment['kind'], uri: string, mimeType: string, limit: number, empty: string, tooBig: string): Promise<Attachment> {
+  const { File } = await import('expo-file-system');
+  const file = new File(uri);
+  if (!file.exists || !file.size) throw new ApiError(400, empty);
+  if (file.size > limit) throw new ApiError(413, tooBig);
+  return { kind, mimeType, base64: () => file.base64(), bytes: () => file.bytes() };
 }
 
-/** Photos for the board assistant; providers cap inline images around 20 MB. */
+/** A voice note as an AI attachment. */
+export function readAudioAttachment(uri: string, mimeType: string): Promise<Attachment> {
+  return readAttachment(
+    'audio',
+    uri,
+    mimeType,
+    MAX_AUDIO_BYTES,
+    'The recording is empty. Try again and speak a little longer.',
+    'That recording is too long. Keep voice notes under about five minutes.'
+  );
+}
+
+/** Photos for the assistants; providers cap inline images around 20 MB. */
 const MAX_IMAGE_BYTES = 15 * 1024 * 1024;
 
-/** An image as an AI attachment, for the board assistant. */
-export async function readImageAttachment(uri: string, mimeType: string): Promise<Attachment> {
-  const response = await fetch(uri);
-  const bytes = await response.arrayBuffer();
-  if (bytes.byteLength === 0) throw new ApiError(400, 'That image is empty.');
-  if (bytes.byteLength > MAX_IMAGE_BYTES) throw new ApiError(413, 'That image is too large. Try a smaller one.');
-  return { kind: 'image', mimeType, data: bytesToBase64(bytes) };
-}
-
-/**
- * Run `prompt` (and an optional voice note or image) down the AI ladder and return
- * the reply's JSON text. The reply must be an object with an `actions` array.
- */
-export function generateBoardAssistantJson(prompt: string, attachment?: Attachment): Promise<string> {
-  return generateModelJson(prompt, attachment, 'board-assistant');
+/** An image as an AI attachment, for the assistants. */
+export function readImageAttachment(uri: string, mimeType: string): Promise<Attachment> {
+  return readAttachment('image', uri, mimeType, MAX_IMAGE_BYTES, 'That image is empty.', 'That image is too large. Try a smaller one.');
 }
 
 /**
  * One round of an assistant chat (see `@/features/assistant/engine`). The
  * reply must be an object with an `actions` or `lookups` array.
  */
-export function generateAssistantJson(prompt: string, attachment?: Attachment): Promise<string> {
-  return generateModelJson(prompt, attachment, 'assistant');
+export function generateAssistantJson(prompt: string, attachment?: Attachment, signal?: AbortSignal): Promise<string> {
+  return generateModelJson(prompt, attachment, 'assistant', signal);
 }
 
 export { localTimeContext };
@@ -154,21 +147,17 @@ export interface OcrUploadInput {
 }
 
 export async function ocrUploadImage(input: OcrUploadInput): Promise<AiTasksResponse> {
-  const imageResponse = await fetch(input.uri);
-  const imageBytes = await imageResponse.arrayBuffer();
-  if (imageBytes.byteLength === 0) {
-    throw new ApiError(400, 'Image is empty');
-  }
-  if (imageBytes.byteLength > 8 * 1024 * 1024) {
-    throw new ApiError(413, 'Image is larger than 8 MB. Crop it or choose a smaller image.');
-  }
+  const image = await readAttachment(
+    'image',
+    input.uri,
+    input.mimeType,
+    8 * 1024 * 1024,
+    'Image is empty',
+    'Image is larger than 8 MB. Crop it or choose a smaller image.'
+  );
 
   const prompt = buildOcrPrompt(input.availableLists ?? [], input.availableTags ?? []);
-  const responseText = await generateModelJson(prompt, {
-    kind: 'image',
-    mimeType: input.mimeType,
-    data: bytesToBase64(imageBytes),
-  }, 'photo-import');
+  const responseText = await generateModelJson(prompt, image, 'photo-import');
   return { tasks: parseTaskJson(responseText, input.availableLists, input.availableTags) };
 }
 
@@ -179,6 +168,8 @@ export async function draftTasks(payload: AiDraftRequest): Promise<AiTasksRespon
 
 export interface BrainDumpInput {
   text: string;
+  /** Lines sorted earlier the same day, so nothing is made twice. */
+  already_sorted?: string;
   available_lists?: TaskList[];
   available_tags?: string[];
 }
@@ -216,17 +207,8 @@ export interface VoiceDumpResult {
  * separate step the user starts.
  */
 export async function transcribeBrainDump(input: VoiceDumpInput): Promise<VoiceDumpResult> {
-  const response = await fetch(input.uri);
-  const bytes = await response.arrayBuffer();
-  if (bytes.byteLength === 0) throw new ApiError(400, 'The recording is empty. Try again and speak a little longer.');
-  if (bytes.byteLength > MAX_AUDIO_BYTES) {
-    throw new ApiError(413, 'That recording is too long. Keep voice notes under about five minutes.');
-  }
-  const responseText = await generateModelJson(
-    buildVoiceDumpPrompt(),
-    { kind: 'audio', mimeType: input.mimeType, data: bytesToBase64(bytes) },
-    'brain-dump'
-  );
+  const recording = await readAudioAttachment(input.uri, input.mimeType);
+  const responseText = await generateModelJson(buildVoiceDumpPrompt(), recording, 'brain-dump');
   const payload = JSON.parse(responseText) as { transcript?: unknown; refined?: unknown };
   const transcript = typeof payload.transcript === 'string' ? payload.transcript.trim() : '';
   // No heard speech, no thoughts: never keep a "refined" text made from silence.
@@ -277,7 +259,7 @@ Brain dump (between the markers):
 <<<
 ${input.text}
 >>>
-Available lists: ${listContext(input.available_lists ?? [])}
+${input.already_sorted ? `Sorted earlier today. Context only: never make to-dos or notes from these again:\n<<<\n${input.already_sorted.slice(-2000)}\n>>>\n` : ''}Available lists: ${listContext(input.available_lists ?? [])}
 Available tags: ${JSON.stringify(input.available_tags ?? [])}
 
 Return STRICT JSON only. Do not wrap it in markdown.
@@ -326,8 +308,10 @@ function modelLabel(selection: AiModelSelection) {
 
 /** A voice note is a big upload; give each model this long before moving down the ladder. */
 const AUDIO_ATTEMPT_TIMEOUT_MS = 90_000;
+/** Work nobody may be watching has to end some day. Reasoning models get time to think. */
+const BACKGROUND_ATTEMPT_TIMEOUT_MS = 180_000;
 
-async function generateModelJson(prompt: string, attachment?: Attachment, feature: Feature = 'draft') {
+async function generateModelJson(prompt: string, attachment?: Attachment, feature: Feature = 'draft', signal?: AbortSignal) {
   const settings = useSettingsStore.getState();
   const configured = configuredModels();
   const selections =
@@ -352,9 +336,13 @@ async function generateModelJson(prompt: string, attachment?: Attachment, featur
   const failures: { label: string; message: string; network: boolean }[] = [];
   for (const selection of selections) {
     const label = modelLabel(selection);
+    signal?.throwIfAborted();
     const controller = new AbortController();
-    const timer =
-      attachment?.kind === 'audio' ? setTimeout(() => controller.abort(), AUDIO_ATTEMPT_TIMEOUT_MS) : null;
+    const stop = () => controller.abort();
+    signal?.addEventListener('abort', stop);
+    const limit =
+      attachment?.kind === 'audio' ? AUDIO_ATTEMPT_TIMEOUT_MS : feature === 'assistant' || feature === 'brain-dump' ? BACKGROUND_ATTEMPT_TIMEOUT_MS : null;
+    const timer = limit ? setTimeout(stop, limit) : null;
     try {
       // On-device: Gemini Nano or Apple Intelligence. No key, no network,
       // so it skips the connectivity bookkeeping below. A failure (too
@@ -362,7 +350,7 @@ async function generateModelJson(prompt: string, attachment?: Attachment, featur
       if (isOnDevice(selection)) {
         const text = await generateLocal({
           prompt,
-          imageBase64: attachment?.kind === 'image' ? attachment.data : undefined,
+          imageBase64: attachment?.kind === 'image' ? await attachment.base64() : undefined,
         });
         return validateModelReply(text, feature, attachment);
       }
@@ -378,14 +366,16 @@ async function generateModelJson(prompt: string, attachment?: Attachment, featur
             model: selection.modelId,
             mode: selection.routeMode,
             prompt,
-            attachment,
+            attachment: attachment && { kind: attachment.kind, mimeType: attachment.mimeType, data: await attachment.base64() },
             reasoning: selection.reasoningEffort,
             json: true,
             tags: { feature },
-          }
+          },
+          signal
         );
         return validateModelReply(result.text, feature, attachment);
       }
+      const [{ generateText }, { languageModelFor, reasoningOptions }] = await Promise.all([import('ai'), import('@/api/ai-providers')]);
       const model = await languageModelFor(selection, settings.aiBaseUrlOverrides, providers);
       const result = await generateText({
         model,
@@ -400,12 +390,12 @@ async function generateModelJson(prompt: string, attachment?: Attachment, featur
               attachment?.kind === 'image'
                 ? [
                     { type: 'text', text: prompt },
-                    { type: 'image', image: base64ToBytes(attachment.data), mediaType: attachment.mimeType },
+                    { type: 'image', image: await attachment.bytes(), mediaType: attachment.mimeType },
                   ]
                 : attachment?.kind === 'audio'
                   ? [
                       { type: 'text', text: prompt },
-                      { type: 'file', data: base64ToBytes(attachment.data), mediaType: attachment.mimeType },
+                      { type: 'file', data: await attachment.bytes(), mediaType: attachment.mimeType },
                     ]
                   : [{ type: 'text', text: prompt }],
           },
@@ -413,6 +403,7 @@ async function generateModelJson(prompt: string, attachment?: Attachment, featur
       });
       return validateModelReply(result.text, feature, attachment);
     } catch (error) {
+      if (signal?.aborted) throw error;
       const timedOut = controller.signal.aborted;
       failures.push({
         label,
@@ -421,6 +412,7 @@ async function generateModelJson(prompt: string, attachment?: Attachment, featur
       });
     } finally {
       if (timer) clearTimeout(timer);
+      signal?.removeEventListener('abort', stop);
     }
   }
 
@@ -593,10 +585,6 @@ function validateModelReply(text: string, feature: Feature, attachment?: Attachm
     if (!record || typeof record !== 'object' || (!Array.isArray(record.actions) && !Array.isArray(record.lookups))) {
       throw new Error('Missing actions');
     }
-  } else if (feature === 'board-assistant') {
-    if (!payload || typeof payload !== 'object' || !Array.isArray((payload as { actions?: unknown }).actions)) {
-      throw new Error('Missing actions');
-    }
   } else if (feature === 'brain-dump' && attachment?.kind === 'audio') {
     if (!payload || typeof payload !== 'object' || !('transcript' in payload) || typeof payload.transcript !== 'string') {
       throw new Error('Missing transcript');
@@ -683,24 +671,6 @@ function randomDraftId() {
 
 function listContext(availableLists: TaskList[]) {
   return JSON.stringify(availableLists.map((list) => ({ id: list.id, name: list.name })));
-}
-
-function bytesToBase64(buffer: ArrayBuffer) {
-  const bytes = new Uint8Array(buffer);
-  let binary = '';
-  for (let index = 0; index < bytes.byteLength; index += 1) {
-    binary += String.fromCharCode(bytes[index] ?? 0);
-  }
-  return btoa(binary);
-}
-
-function base64ToBytes(value: string) {
-  const binary = atob(value);
-  const bytes = new Uint8Array(binary.length);
-  for (let index = 0; index < binary.length; index += 1) {
-    bytes[index] = binary.charCodeAt(index);
-  }
-  return bytes;
 }
 
 /**

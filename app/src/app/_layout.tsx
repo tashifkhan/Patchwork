@@ -2,7 +2,7 @@ import '../global.css';
 
 import Constants from 'expo-constants';
 import * as SplashScreen from 'expo-splash-screen';
-import { router, type ErrorBoundaryProps } from 'expo-router';
+import { router, type ErrorBoundaryProps, type Href } from 'expo-router';
 import { Stack } from 'expo-router/stack';
 import { focusManager, QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
@@ -13,6 +13,7 @@ import { AnimatedSplash } from '@/components/splash/animated-splash';
 import { ThemeProvider } from '@/components/theme/provider';
 import { KeyboardProvider } from '@/components/ui/keyboard';
 import { AppLockGate } from '@/components/app-lock';
+import { AssistantDock } from '@/components/assistant/assistant-dock';
 import { OnboardingGate } from '@/components/onboarding/onboarding';
 import { PredictiveBackRoot } from '@/components/predictive-back';
 import { PatchMascot } from '@/components/mascot/patch-mascot';
@@ -152,6 +153,10 @@ export default function RootLayout() {
                   options={sheetScreenOptions([0.85, 1.0], 'Custom instructions')}
                 />
                 <Stack.Screen
+                  name="assistant-history"
+                  options={sheetScreenOptions([0.85, 1.0], 'Assistant history')}
+                />
+                <Stack.Screen
                   name="new-card"
                   options={sheetScreenOptions([0.72, 1.0], 'New Card')}
                 />
@@ -184,6 +189,7 @@ export default function RootLayout() {
               </Stack>
             </PredictiveBackRoot>
             <ConfettiHost />
+            {process.env.EXPO_OS !== 'web' ? <AssistantDock /> : null}
             <ToastHost />
             <OnboardingGate />
             {process.env.EXPO_OS !== 'web' ? <AppLockGate /> : null}
@@ -327,6 +333,8 @@ function NativeRuntimeCoordinator() {
       });
     }, (href) => {
       if (href === '/pomodoro' || href === '/brain-dump') router.push(href);
+      // An assistant that finished in the background.
+      else if (href === '/assistant' || href.startsWith('/deck/assistant/')) router.navigate(href as Href);
     }).then((cleanup) => {
       if (active) stop = cleanup;
       else cleanup();
