@@ -1,5 +1,5 @@
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, type ScrollViewInstance } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
@@ -265,36 +265,32 @@ function WeekGrid({
   const keys = days.map(dayKey);
   const todayIndex = keys.indexOf(todayKey);
 
-  const week = useMemo(
-    () =>
-      keys.map((key) => {
-        const items = byDay.get(key) ?? [];
-        const timed = items.filter((it) => it.block);
-        return {
-          key,
-          allDay: items.filter((it) => !it.block),
-          placed: placeBlocks(timed.map((item) => ({ item, block: item.block! }))),
-        };
-      }),
-    // keys is derived from weekKey.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [weekKey, byDay]
-  );
+  const week = keys.map((key) => {
+    const items = byDay.get(key) ?? [];
+    const timed = items.filter((it) => it.block);
+    return {
+      key,
+      allDay: items.filter((it) => !it.block),
+      placed: placeBlocks(timed.map((item) => ({ item, block: item.block! }))),
+    };
+  });
   const allDayRows = Math.min(ALL_DAY_ROWS + 1, Math.max(0, ...week.map((d) => d.allDay.length)));
 
   // Open on the now line a third of the way down, or the week's first block, or 8 am.
   const placedOnce = useRef(false);
-  useEffect(() => {
-    if (!viewport) return;
+  const centre = useEffectEvent(() => {
     const starts = week.flatMap((d) => d.placed.map((p) => minuteOfDay(p.block.start)));
     const minute = todayIndex >= 0 ? minuteOfDay(now) : starts.length ? Math.min(...starts) : 8 * 60;
     const y = Math.max(0, (minute / 60) * HOUR + GRID_PAD - (todayIndex >= 0 ? viewport / 3 : 24));
     const animated = placedOnce.current;
     placedOnce.current = true;
-    const frame = requestAnimationFrame(() => scrollRef.current?.scrollTo({ y, animated }));
+    return requestAnimationFrame(() => scrollRef.current?.scrollTo({ y, animated }));
+  });
+  // Only when the week or the size changes, not every minute.
+  useEffect(() => {
+    if (!viewport) return;
+    const frame = centre();
     return () => cancelAnimationFrame(frame);
-    // Only when the week or the size changes, not every minute.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [weekKey, viewport]);
 
   const swipe = Gesture.Pan()

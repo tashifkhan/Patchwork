@@ -6,6 +6,7 @@ import { parseVtodo } from './vtodo';
 
 export const DAV_NS = 'DAV:';
 export const CALDAV_NS = 'urn:ietf:params:xml:ns:caldav';
+export const CALENDAR_SERVER_NS = 'http://calendarserver.org/ns/';
 
 function readXml(xml: string) {
   try {
@@ -39,7 +40,10 @@ function property(response: Element, namespace: string, name: string) {
   return null;
 }
 
-export function parseCalendarList(xml: string): TaskList[] {
+/** A list as the server described it, with the tag that changes when its contents do. */
+export type ListedCalendar = TaskList & { tag: string | null };
+
+export function parseCalendarList(xml: string): ListedCalendar[] {
   return responses(xml).flatMap((response) => {
     const href = text(response.getElementsByTagNameNS(DAV_NS, 'href').item(0));
     const name = text(property(response, DAV_NS, 'displayname'));
@@ -57,6 +61,7 @@ export function parseCalendarList(xml: string): TaskList[] {
       name,
       is_deck: name.trim().toLowerCase().startsWith('deck:') || href.toLowerCase().includes('/deck'),
       supported_components: supported,
+      tag: text(property(response, CALENDAR_SERVER_NS, 'getctag')),
     }];
   });
 }

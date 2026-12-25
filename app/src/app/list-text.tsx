@@ -18,11 +18,7 @@ import { addToRecycleBin } from '@/lib/recycle-bin';
 import { parseMarkdownLists, tasksToMarkdown } from '@/lib/task-text';
 import { KeyboardScrollView } from '@/components/ui/keyboard';
 import { Text, TextInput, View } from '@/tw';
-
-function randomUuid() {
-  if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) return crypto.randomUUID();
-  return `${Date.now().toString(16)}-${Math.random().toString(16).slice(2)}`;
-}
+import { randomUuid } from '@/lib/uuid';
 
 /**
  * Edit a whole list as a Markdown checklist. Tick

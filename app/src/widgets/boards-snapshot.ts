@@ -7,7 +7,7 @@ import {
   jiraViewKey,
   parseJiraViewKey,
   type JiraBoardDetail,
-} from '@/api/jira';
+} from '@/api/jira/boards';
 import type { DeckBoard, DeckBoardDetail } from '@/api/types';
 import {
   deckBoardSummary,
@@ -22,7 +22,8 @@ import { queryClient, queryKeys } from '@/lib/query-client';
 import { useSettingsStore } from '@/stores/settings-store';
 
 import BoardsWidget from './BoardsWidget';
-import { buildBoardsProps, emptyBoardsProps, jiraWidgetSprint, withoutNulls } from './shared/boards';
+import { buildBoardsProps, emptyBoardsProps, jiraWidgetSprint } from './shared/boards';
+import { withoutNulls } from './shared/without-nulls';
 import type { BoardsProps } from './shared/types';
 
 const supported = Platform.OS === 'ios' || Platform.OS === 'android';
@@ -101,7 +102,7 @@ export function pushBoardsWidget(): void {
   if (!useSettingsStore.getState().hydrated) return;
   const props = boardsPropsFromCache(widgetBoardRef());
   if (!props) return;
-  const fingerprint = JSON.stringify({ ...props, generatedAt: 0 });
+  const fingerprint = JSON.stringify([new Date().toDateString(), { ...props, generatedAt: 0 }]);
   if (fingerprint === lastPushed) return;
   lastPushed = fingerprint;
   BoardsWidget.updateSnapshot(withoutNulls(props));

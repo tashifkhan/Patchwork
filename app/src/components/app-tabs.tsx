@@ -194,7 +194,7 @@ function FloatingTabs() {
  */
 function StatusBarFrost() {
   const insets = useSafeAreaInsets();
-  const scrolled = useTabBarChromeStore((s) => s.lastScrollY > 8);
+  const scrolled = useTabBarChromeStore((s) => s.scrolled);
   const style = useAnimatedStyle(() => ({ opacity: withTiming(scrolled ? 1 : 0, { duration: 180 }) }), [scrolled]);
   return (
     <Animated.View

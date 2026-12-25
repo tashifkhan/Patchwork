@@ -1,10 +1,11 @@
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { Image } from 'expo-image';
 import { memo, useMemo } from 'react';
-import { Linking, Platform, Pressable, ScrollView, StyleSheet } from 'react-native';
+import { Platform, Pressable, ScrollView, StyleSheet } from 'react-native';
 
 import { parseMarkdown, type Block, type InlineNode } from '@/lib/markdown';
 import { Text, View, useCSSVariable } from '@/tw';
+import { openSafeUrl } from '@/lib/open-url';
 
 /**
  * 'Menlo' only exists on iOS — on Android it silently fell back to the default
@@ -510,17 +511,6 @@ export const MarkdownViewer = memo(function MarkdownViewer({
 
   return <View style={styles.root}>{renderBlocks(blocks)}</View>;
 });
-
-async function openSafeUrl(rawUrl: string) {
-  let scheme: string;
-  try {
-    scheme = new URL(rawUrl).protocol.toLowerCase();
-  } catch {
-    return;
-  }
-  if (!['https:', 'http:', 'mailto:', 'tel:'].includes(scheme)) return;
-  if (await Linking.canOpenURL(rawUrl)) await Linking.openURL(rawUrl);
-}
 
 function isRemoteUrl(rawUrl: string) {
   try {

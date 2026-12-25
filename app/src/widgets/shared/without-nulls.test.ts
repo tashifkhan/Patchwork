@@ -11,4 +11,8 @@ describe('withoutNulls', () => {
       ok: false,
     });
   });
+
+  test('drops undefined fields too', () => {
+    expect(Object.keys(withoutNulls({ a: undefined, b: 1 }))).toEqual(['b']);
+  });
 });

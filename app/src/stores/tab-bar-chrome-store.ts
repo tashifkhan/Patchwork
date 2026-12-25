@@ -6,7 +6,8 @@ import { create } from 'zustand';
  */
 interface TabBarChromeState {
   minimized: boolean;
-  lastScrollY: number;
+  /** Content has moved under the header. */
+  scrolled: boolean;
   floatingSearchQuery: string;
   /** Screens that want the bar out of the way (full-screen chat). */
   hideRequests: number;
@@ -18,9 +19,12 @@ interface TabBarChromeState {
   setFloatingSearchQuery: (query: string) => void;
 }
 
+// Kept outside the store: it moves on every scroll frame and nothing draws it.
+let lastScrollY = 0;
+
 export const useTabBarChromeStore = create<TabBarChromeState>((set, get) => ({
   minimized: false,
-  lastScrollY: 0,
+  scrolled: false,
   floatingSearchQuery: '',
   hideRequests: 0,
   requestHide: () => {
@@ -35,23 +39,20 @@ export const useTabBarChromeStore = create<TabBarChromeState>((set, get) => ({
   setMinimized: (minimized) => set({ minimized }),
   expand: () => set({ minimized: false }),
   reportScroll: (y) => {
-    const { lastScrollY, minimized } = get();
+    const { minimized } = get();
     const dy = y - lastScrollY;
+    lastScrollY = y;
+    if (y > 8 !== get().scrolled) set({ scrolled: y > 8 });
 
     // Near top always expand.
     if (y < 20) {
-      if (minimized || lastScrollY !== y) set({ minimized: false, lastScrollY: y });
+      if (minimized) set({ minimized: false });
       return;
     }
 
     // Threshold avoids jitter from small bounces.
-    if (dy > 8 && !minimized) {
-      set({ minimized: true, lastScrollY: y });
-    } else if (dy < -8 && minimized) {
-      set({ minimized: false, lastScrollY: y });
-    } else {
-      set({ lastScrollY: y });
-    }
+    if (dy > 8 && !minimized) set({ minimized: true });
+    else if (dy < -8 && minimized) set({ minimized: false });
   },
   setFloatingSearchQuery: (floatingSearchQuery) => set({ floatingSearchQuery }),
 }));

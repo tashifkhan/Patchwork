@@ -1,9 +1,7 @@
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
-import { Stack, router, useFocusEffect, useLocalSearchParams } from 'expo-router';
-import { GlassView, isLiquidGlassAvailable } from 'expo-glass-effect';
-import { SymbolView } from 'expo-symbols';
+import { Stack, router, useFocusEffect } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Keyboard,
   Modal,
@@ -13,6 +11,7 @@ import {
   StyleSheet,
 } from 'react-native';
 
+import { forgetListMemory } from '@/api/caldav/list-memory';
 import { ApiError } from '@/api/error';
 import type { GitHubIssue, Task } from '@/api/types';
 import { registerBackHandler } from '@/components/predictive-back';
@@ -37,8 +36,6 @@ import { useIsOffline, useOfflineBannerStore } from '@/hooks/use-offline';
 import { TaskListSkeleton } from '@/features/tasks/task-skeleton';
 import { ExpressiveRefresh } from '@/components/ui/expressive-refresh';
 import { SmartTiles } from '@/features/tasks/smart-tiles';
-import { ConnectedButtonGroup } from '@/components/ui/button-group';
-import { EmptyState } from '@/components/ui/empty-state';
 import {
   ACTION_BAR_CLEARANCE,
   FIELD_CLEARANCE,
@@ -46,14 +43,12 @@ import {
   KeyboardScrollView,
   type KeyboardAwareScrollViewRef,
 } from '@/components/ui/keyboard';
-import { ElasticPressable } from '@/components/ui/motion';
 import { fabSize } from '@/components/ui/expressive-shape-types';
 import { FabMenu } from '@/components/ui/fab-menu';
 import { Frost } from '@/components/ui/frost';
 import { DictationSheet } from '@/features/ai/dictation-sheet';
 import { SyncBanner } from '@/features/sync/sync-banner';
 import { StatusBanner } from '@/components/ui/status-banner';
-import { LOCAL_ACCOUNT_ID, LOCAL_ACCOUNT_NAME } from '@/features/tasks/local-tasks';
 import { LoadingBar, LoadingState } from '@/components/ui/loading';
 import { NativeAlert } from '@/components/ui/native-alert';
 import { READABLE_MAX_WIDTH, useAdaptiveLayout } from '@/hooks/use-adaptive-layout';
@@ -70,55 +65,31 @@ import { cancelTaskReminder } from '@/lib/notifications';
 import { setCreateHandoff } from '@/features/tasks/create-handoff';
 import { useTasks, useTasksFromCache, useTaskLists, useTaskWarnings } from '@/features/tasks/queries';
 import { useSharedValue } from 'react-native-reanimated';
-import { useBulkTaskAction, useCreateTask, useCreateTaskWithChecklist, useDeleteTask, useReorderTasks, useCreateTaskList, useUpdateTask, type ReorderEntry } from '@/features/tasks/mutations';
+import { useCreateTask, useCreateTaskWithChecklist, useDeleteTask, useReorderTasks, useCreateTaskList, useUpdateTask, type ReorderEntry } from '@/features/tasks/mutations';
 import { useGitHubIssues, useToggleGitHubIssue } from '@/features/github/queries';
+import { BUCKET_LABELS, BUCKET_ORDER, findTaskRow, liftOpenSubtasks } from '@/features/tasks/task-buckets';
+import { HeaderIcons } from '@/features/tasks/header-icons';
+import { isMissingCalDavAccountError, StartupTaskSkeleton, TasksEmptyState } from '@/features/tasks/tasks-placeholders';
 import {
-  BUCKET_LABELS,
-  BUCKET_ORDER,
-  bucketOf,
-  byManualOrder,
-  findTaskRow,
-  flattenTasks,
-  liftOpenSubtasks,
-  type BucketKey,
-} from '@/features/tasks/task-buckets';
-import { usePomodoroStore } from '@/stores/pomodoro-store';
+  accountsWithLists,
+  collectTags,
+  countOpenByList,
+  countOpenByRepo,
+  groupTasks,
+  labelsInRepo,
+  shareRows,
+} from '@/features/tasks/tasks-view';
+import { useBulkSelection } from '@/features/tasks/use-bulk-selection';
+import { useRowBudget } from '@/features/tasks/use-row-budget';
+import { useTaskLinks } from '@/features/tasks/use-task-links';
 import { useSettingsStore } from '@/stores/settings-store';
 import { useGitHubSessionStore } from '@/stores/github-session-store';
 import { useUiStore } from '@/stores/ui-store';
 import { Text, View } from '@/tw';
 import { AI_ICON as aiIcon } from '@/lib/ai-icon';
 
-function collectTags(tasks: Task[]): string[] {
-  const set = new Set<string>();
-  const walk = (items: Task[]) => {
-    for (const item of items) {
-      item.tags.forEach((tag) => set.add(tag));
-      walk(item.children);
-    }
-  };
-  walk(tasks);
-  return [...set].sort();
-}
-
-function isMissingCalDavAccountError(error: unknown) {
-  if (!(error instanceof ApiError)) return false;
-  return (
-    error.status === 503 ||
-    /no caldav accounts|not configured|no account/i.test(error.message)
-  );
-}
-
-const STARTUP_SKELETON_MS = 600;
-
-function StartupTaskSkeleton() {
-  const [visible, setVisible] = useState(true);
-  useEffect(() => {
-    const timer = setTimeout(() => setVisible(false), STARTUP_SKELETON_MS);
-    return () => clearTimeout(timer);
-  }, []);
-  return visible ? <TaskListSkeleton /> : null;
-}
+/** Completed to-dos drawn at once. Older ones wait behind "Show more". */
+const COMPLETED_PAGE = 50;
 
 export default function TasksScreen() {
   const { colors } = useTheme();
@@ -132,7 +103,6 @@ export default function TasksScreen() {
   const { mutateAsync: createTask } = useCreateTask();
   const { mutateAsync: createWithChecklist } = useCreateTaskWithChecklist();
   const { mutateAsync: deleteTask } = useDeleteTask();
-  const { mutateAsync: bulk } = useBulkTaskAction();
   const fabBottom = useTabBarFabOffset();
   const fabHeight = fabSize(useSettingsStore((s) => s.fabSize)).size;
   const taskWarnings = useTaskWarnings();
@@ -147,6 +117,7 @@ export default function TasksScreen() {
   const setSelectedTag = useUiStore((s) => s.setSelectedTag);
 
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({ overdue: false, completed: true, github_open: false, github_closed: true });
+  const [completedPages, setCompletedPages] = useState(1);
   const [alert, setAlert] = useState<{ title: string; message: string } | null>(null);
   const [createListOpen, setCreateListOpen] = useState(false);
   /** Task id open in place as a card, `'new'` for the inline new to-do, or null. */
@@ -160,18 +131,13 @@ export default function TasksScreen() {
   const [underStatusBar, setUnderStatusBar] = useState(false);
   const insets = useSafeAreaInsets();
   const [deleteTarget, setDeleteTarget] = useState<Task | null>(null);
-  /** Multi-select: ids of the chosen to-dos, or null when not selecting. */
-  const [selection, setSelection] = useState<string[] | null>(null);
   const [bulkMoveOpen, setBulkMoveOpen] = useState(false);
   const [confirmBulk, setConfirmBulk] = useState<'delete' | 'merge' | 'clear' | null>(null);
   // Split view (iPad, unfolded foldables, tablets): the to-do open in the
   // detail pane. Phones open to-dos in place and push the full editor.
   const { twoPane, listPaneWidth, hingeGap } = useAdaptiveLayout();
   const [paneTask, setPaneTask] = useState<TaskRef | null>(null);
-  const pane = useMemo<TaskPane>(
-    () => ({ open: setPaneTask, close: () => setPaneTask(null) }),
-    []
-  );
+  const pane: TaskPane = { open: setPaneTask, close: () => setPaneTask(null) };
   // Folding the device (or narrowing the iPad window) with a to-do open
   // keeps it open: it moves from the pane to a pushed screen.
   const handedOff = useRef<string | null>(null);
@@ -184,60 +150,25 @@ export default function TasksScreen() {
     }
   }, [twoPane, paneTask]);
   const cardRef = useRef<TaskCardHandle>(null);
-  const handleCreateListRef = useRef<(name: string) => Promise<void>>(async () => {});
   const scrollRef = useRef<KeyboardAwareScrollViewRef>(null);
   const scrollY = useRef(0);
   /** The same offset on the UI thread, for the Android pull-to-refresh. */
   const scrollOffset = useSharedValue(0);
 
-  const lists = useMemo(
-    () => (listsQuery.data ?? []).filter((list) => !list.is_deck),
-    [listsQuery.data]
-  );
-  const allTasks = useMemo(() => liftOpenSubtasks(tasksQuery.data ?? []), [tasksQuery.data]);
+  const lists = (listsQuery.data ?? []).filter((list) => !list.is_deck);
+  const allTasks = liftOpenSubtasks(tasksQuery.data ?? []);
   const selectedList = lists.find((l) => l.id === selectedListId) ?? null;
-  const listCounts = useMemo(() => {
-    const counts: Record<string, number> = {};
-    for (const task of allTasks) {
-      if (task.completed) continue;
-      counts[task.list_id] = (counts[task.list_id] ?? 0) + 1;
-    }
-    return counts;
-  }, [allTasks]);
-  const openTotal = useMemo(() => allTasks.filter((t) => !t.completed).length, [allTasks]);
+  const listCounts = countOpenByList(allTasks);
+  const openTotal = allTasks.filter((t) => !t.completed).length;
   const visibleOpen = selectedListId ? (listCounts[selectedListId] ?? 0) : openTotal;
-  const allTags = useMemo(() => collectTags(allTasks), [allTasks]);
+  const allTags = collectTags(allTasks);
+  const { selection, setSelection, selectedTasks, runBulk, mergeSelected } = useBulkSelection(allTasks, setAlert);
   const [dictating, setDictating] = useState(false);
-
-  // Deep links from home-screen shortcuts, Siri and assistants:
-  // `?dictate=1` opens dictation, `?list=<id>` opens a pinned list and
-  // `?smart=today` shows Today across every list. Each is cleared once
-  // handled, so the same link works again next time.
-  const {
-    dictate,
-    list: listParam,
-    smart: smartParam,
-  } = useLocalSearchParams<{ dictate?: string; list?: string; smart?: string }>();
-  useEffect(() => {
-    const list = listParam;
-    if (!dictate && !list && !smartParam) return;
-    // A frame's delay, as for Search's hand-over below, lets the screen settle first.
-    const frame = requestAnimationFrame(() => {
-      if (typeof list === 'string' && list) {
-        setSelectedListId(list);
-        setSelectedTag(null);
-        setSmart(null);
-      }
-      if (smartParam === 'today') {
-        setSelectedListId(null);
-        setSelectedTag(null);
-        setSmart('today');
-      }
-      if (dictate && process.env.EXPO_OS !== 'web') setDictating(true);
-      router.setParams({ dictate: undefined, list: undefined, smart: undefined });
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [dictate, listParam, smartParam, setSelectedListId, setSelectedTag]);
+  useTaskLinks({
+    onList: () => setSmart(null),
+    onToday: () => setSmart('today'),
+    onDictate: () => setDictating(true),
+  });
 
   const githubQuery = useGitHubIssues();
   const { mutateAsync: toggleGitHubIssue } = useToggleGitHubIssue();
@@ -247,134 +178,91 @@ export default function TasksScreen() {
   const githubEnabled = githubRepositories.length > 0;
   /** A followed GitHub repository acts as a list: its id is `gh:<owner/repo>`. */
   const repoFilter = selectedListId?.startsWith('gh:') ? selectedListId.slice(3) : null;
-  const allIssues = useMemo(() => githubQuery.data?.issues ?? [], [githubQuery.data?.issues]);
-  const repoIssueCounts = useMemo(() => {
-    const counts: Record<string, number> = {};
-    for (const issue of allIssues) {
-      if (issue.completed) continue;
-      counts[issue.repo.toLowerCase()] = (counts[issue.repo.toLowerCase()] ?? 0) + 1;
-    }
-    return counts;
-  }, [allIssues]);
-  const repoLabels = useMemo(() => {
-    if (!repoFilter) return [];
-    const set = new Set<string>();
-    for (const issue of allIssues) {
-      if (issue.repo.toLowerCase() !== repoFilter.toLowerCase()) continue;
-      issue.labels.forEach((label) => set.add(label.name));
-    }
-    return [...set].sort((a, b) => a.localeCompare(b));
-  }, [allIssues, repoFilter]);
+  const allIssues = githubQuery.data?.issues ?? [];
+  const repoIssueCounts = countOpenByRepo(allIssues);
+  const repoLabels = labelsInRepo(allIssues, repoFilter);
 
   /** To-dos in the chosen list and tag, before a smart tile narrows them. */
-  const baseTasks = useMemo(
-    () =>
-      allTasks.filter((task) => {
-        if (selectedListId?.startsWith('gh:')) return false;
-        if (selectedListId && task.list_id !== selectedListId) return false;
-        if (selectedTag && !task.tags.includes(selectedTag)) return false;
-        return true;
-      }),
-    [allTasks, selectedListId, selectedTag]
-  );
-  const visibleTasks = useMemo(
-    () => (smart ? baseTasks.filter((task) => matchesSmart(task, smart)) : baseTasks),
-    [baseTasks, smart]
-  );
-  const smartTileCounts = useMemo(() => smartCounts(baseTasks), [baseTasks]);
+  const baseTasks = allTasks.filter((task) => {
+    if (selectedListId?.startsWith('gh:')) return false;
+    if (selectedListId && task.list_id !== selectedListId) return false;
+    if (selectedTag && !task.tags.includes(selectedTag)) return false;
+    return true;
+  });
+  const visibleTasks = smart ? baseTasks.filter((task) => matchesSmart(task, smart)) : baseTasks;
+  const smartTileCounts = smartCounts(baseTasks);
 
-  const { buckets, completed, pinned } = useMemo(() => {
-    const active = visibleTasks.filter((task) => !task.completed && !task.pinned);
-    const pinnedOpen = visibleTasks.filter((task) => !task.completed && task.pinned).sort(byManualOrder);
-    const done = visibleTasks.filter((task) => task.completed).sort(byManualOrder);
-    const grouped: Record<BucketKey, Task[]> = {
-      overdue: [],
-      today: [],
-      tomorrow: [],
-      upcoming: [],
-      none: [],
-    };
-    for (const task of active) grouped[bucketOf(task)].push(task);
-    for (const key of BUCKET_ORDER) grouped[key].sort(byManualOrder);
-    return { buckets: grouped, completed: done, pinned: pinnedOpen };
+  const { buckets, completed, pinned } = groupTasks(visibleTasks);
+
+  // Read when a to-do is ticked, so the rows keep the same handler while the list changes.
+  const inView = useRef(visibleTasks);
+  useEffect(() => {
+    inView.current = visibleTasks;
   }, [visibleTasks]);
+  const handleToggle = async (task: Task) => {
+    const { patch, repeated } = togglePatch(task);
+    if (!task.completed) {
+      // Celebrate when the last open to-do in view just got done.
+      const othersOpen = inView.current.some((t) => !t.completed && t.id !== task.id);
+      if (!repeated && !othersOpen && inView.current.length > 1) celebrate();
+      else playSound('complete');
+    }
+    try {
+      await updateTask({
+        taskId: task.id,
+        accountId: task.account_id,
+        patch,
+      });
+    } catch (error) {
+      if (error instanceof ApiError && error.isNotImplemented) {
+        setAlert({ title: 'Not available yet', message: 'The server does not support editing tasks yet.' });
+      } else if (error instanceof ApiError) {
+        setAlert({ title: 'Could not update task', message: error.message });
+      }
+    }
+  };
 
-  const handleToggle = useCallback(
-    async (task: Task) => {
-      const { patch, repeated } = togglePatch(task);
-      if (!task.completed) {
-        // Celebrate when the last open to-do in view just got done.
-        const othersOpen = visibleTasks.some((t) => !t.completed && t.id !== task.id);
-        if (!repeated && !othersOpen && visibleTasks.length > 1) celebrate();
-        else playSound('complete');
-      }
-      try {
-        await updateTask({
-          taskId: task.id,
-          accountId: task.account_id,
-          patch,
-        });
-      } catch (error) {
-        if (error instanceof ApiError && error.isNotImplemented) {
-          setAlert({ title: 'Not available yet', message: 'The server does not support editing tasks yet.' });
-        } else if (error instanceof ApiError) {
-          setAlert({ title: 'Could not update task', message: error.message });
-        }
-      }
-    },
-    [updateTask, visibleTasks]
-  );
-
-  const handleGitHubToggle = useCallback(
-    async (issue: GitHubIssue) => {
-      if (issue.readOnly) return;
-      try {
-        await toggleGitHubIssue(issue);
-      } catch (error) {
-        setAlert({ title: 'Could not update issue', message: error instanceof Error ? error.message : 'Please try again.' });
-      }
-    },
-    [toggleGitHubIssue]
-  );
+  const handleGitHubToggle = async (issue: GitHubIssue) => {
+    if (issue.readOnly) return;
+    try {
+      await toggleGitHubIssue(issue);
+    } catch (error) {
+      setAlert({ title: 'Could not update issue', message: error instanceof Error ? error.message : 'Please try again.' });
+    }
+  };
 
   /** Save and fold the open card, if any. Returns true when one was open. */
-  const closeCard = useCallback(() => {
+  const closeCard = () => {
     if (expandedId == null) return false;
     Keyboard.dismiss();
     if (cardRef.current) cardRef.current.commit();
     else setExpandedId(null);
     return true;
-  }, [expandedId]);
+  };
 
   // Things behavior: tapping a to-do opens it in place. Tapping another row
   // while one is open just closes the open one first.
-  const handleOpen = useCallback(
-    (task: Task) => {
-      if (selection) {
-        setSelection((ids) =>
-          ids == null ? ids : ids.includes(task.id) ? ids.filter((id) => id !== task.id) : [...ids, task.id]
-        );
-        return;
-      }
-      if (closeCard()) return;
-      if (twoPane) {
-        setPaneTask(taskRef(task));
-        return;
-      }
-      setExpandedId(task.id);
-    },
-    [closeCard, selection, twoPane]
-  );
+  const handleOpen = (task: Task) => {
+    if (selection) {
+      setSelection((ids) =>
+        ids == null ? ids : ids.includes(task.id) ? ids.filter((id) => id !== task.id) : [...ids, task.id]
+      );
+      return;
+    }
+    if (closeCard()) return;
+    if (twoPane) {
+      setPaneTask(taskRef(task));
+      return;
+    }
+    setExpandedId(task.id);
+  };
 
-  const startSelecting = useCallback(
-    (task: Task) => {
-      closeCard();
-      setSelection((ids) => (ids == null ? [task.id] : ids.includes(task.id) ? ids : [...ids, task.id]));
-    },
-    [closeCard]
-  );
+  const startSelecting = (task: Task) => {
+    closeCard();
+    setSelection((ids) => (ids == null ? [task.id] : ids.includes(task.id) ? ids : [...ids, task.id]));
+  };
 
-  const openNewCard = useCallback(() => {
+  const openNewCard = () => {
     if (expandedId === 'new') return;
     if (repoFilter) {
       // An issue needs a repository and has no CalDAV fields, so it gets the
@@ -388,85 +276,93 @@ export default function TasksScreen() {
     scrollRef.current?.scrollTo({ y: 0, animated: true });
     // Let the previous card's close commit land before mounting the new one.
     requestAnimationFrame(() => setExpandedId('new'));
-  }, [closeCard, expandedId, repoFilter]);
+  };
 
-  const handleAddChild = useCallback(
-    (parent: Task, title: string) => {
-      createTask({ list_id: parent.list_id, title, parent_uid: parent.uid })
+  const handleAddChild = (parent: Task, title: string) => {
+    createTask({ list_id: parent.list_id, title, parent_uid: parent.uid })
+      .catch((error) =>
+        setAlert({
+          title: 'Could not add checklist item',
+          message: error instanceof ApiError ? error.message : 'Please try again.',
+        })
+      );
+  };
+
+  const listAccounts = accountsWithLists(lists);
+  const selectedListAccountId = lists.find((list) => list.id === selectedListId)?.account_id;
+
+  const handleCreateList = async (name: string, accountId?: string) => {
+    const account_id = accountId ?? selectedListAccountId ?? listAccounts[0]?.id;
+    try {
+      const list = await createList.mutateAsync({ name, account_id });
+      setSelectedListId(list.id);
+      setCreateListOpen(false);
+    } catch (error) {
+      setAlert({
+        title: 'Could not create list',
+        message: error instanceof Error && error.message ? error.message : 'Please try again.',
+      });
+    }
+  };
+
+  const handleCardClose = async (result: TaskCardResult) => {
+    setExpandedId(null);
+    setMovePickerOpen(false);
+    if (result.kind === 'update') {
+      updateTask({
+          taskId: result.task.id,
+          accountId: result.task.account_id,
+          patch: result.patch,
+        })
         .catch((error) =>
           setAlert({
-            title: 'Could not add checklist item',
+            title: 'Could not save to-do',
             message: error instanceof ApiError ? error.message : 'Please try again.',
           })
         );
-    },
-    [createTask]
-  );
-
-  const handleCardClose = useCallback(
-    async (result: TaskCardResult) => {
-      setExpandedId(null);
-      setMovePickerOpen(false);
-      if (result.kind === 'update') {
-        updateTask({
-            taskId: result.task.id,
-            accountId: result.task.account_id,
-            patch: result.patch,
-          })
-          .catch((error) =>
-            setAlert({
-              title: 'Could not save to-do',
-              message: error instanceof ApiError ? error.message : 'Please try again.',
-            })
-          );
-      } else if (result.kind === 'create-list') {
-        await handleCreateListRef.current(result.name);
-      } else if (result.kind === 'create') {
-        try {
-          const { failed } = await createWithChecklist({
-            task: result.payload,
-            checklist: result.checklist.map((title) => ({ title })),
-          });
-          if (failed.length > 0) {
-            setAlert({
-              title: 'To-do created with a partial checklist',
-              message: failed.map((item) => item.title).join(', '),
-            });
-          } else {
-            haptics.success();
-          }
-        } catch (error) {
+    } else if (result.kind === 'create-list') {
+      await handleCreateList(result.name);
+    } else if (result.kind === 'create') {
+      try {
+        const { failed } = await createWithChecklist({
+          task: result.payload,
+          checklist: result.checklist.map((title) => ({ title })),
+        });
+        if (failed.length > 0) {
           setAlert({
-            title: 'Could not create to-do',
-            message: error instanceof ApiError ? error.message : 'Please try again.',
+            title: 'To-do created with a partial checklist',
+            message: failed.map((item) => item.title).join(', '),
           });
+        } else {
+          haptics.success();
         }
+      } catch (error) {
+        setAlert({
+          title: 'Could not create to-do',
+          message: error instanceof ApiError ? error.message : 'Please try again.',
+        });
       }
-    },
-    [createWithChecklist, updateTask]
-  );
+    }
+  };
 
   /** Scroll just enough that an opened card clears the header and the action bar. */
-  const revealCard = useCallback(
-    (top: number, bottom: number) => {
-      // While typing, the keyboard-aware list already keeps the focused field
-      // above the keyboard and the action bar. A second scroll here would fight it.
-      if (isKeyboardVisible()) return;
-      // Measure the list itself: the tab bar sits below it, and the action bar
-      // floats `fabBottom` above the list's bottom edge.
-      scrollRef.current?.measureInWindow((_x, listTop, _w, listHeight) => {
-        const visibleTop = listTop + 8;
-        const visibleBottom = listTop + listHeight - fabBottom - fabHeight - 4 - 16;
-        let delta = 0;
-        if (bottom > visibleBottom) delta = bottom - visibleBottom;
-        // Never push the top of the card off-screen to show its bottom.
-        if (top - delta < visibleTop) delta = top - visibleTop;
-        if (Math.abs(delta) < 4) return;
-        scrollRef.current?.scrollTo({ y: Math.max(0, scrollY.current + delta), animated: true });
-      });
-    },
-    [fabBottom, fabHeight]
-  );
+  const revealCard = (top: number, bottom: number) => {
+    // While typing, the keyboard-aware list already keeps the focused field
+    // above the keyboard and the action bar. A second scroll here would fight it.
+    if (isKeyboardVisible()) return;
+    // Measure the list itself: the tab bar sits below it, and the action bar
+    // floats `fabBottom` above the list's bottom edge.
+    scrollRef.current?.measureInWindow((_x, listTop, _w, listHeight) => {
+      const visibleTop = listTop + 8;
+      const visibleBottom = listTop + listHeight - fabBottom - fabHeight - 4 - 16;
+      let delta = 0;
+      if (bottom > visibleBottom) delta = bottom - visibleBottom;
+      // Never push the top of the card off-screen to show its bottom.
+      if (top - delta < visibleTop) delta = top - visibleTop;
+      if (Math.abs(delta) < 4) return;
+      scrollRef.current?.scrollTo({ y: Math.max(0, scrollY.current + delta), animated: true });
+    });
+  };
 
   // My lists hands over "New list": open the form here, where the accounts are.
   const createListRequested = useUiStore((s) => s.createListRequested);
@@ -513,7 +409,7 @@ export default function TasksScreen() {
   ]);
 
   /** Move the inline new to-do into the full add dialog, keeping what was typed. */
-  const openFullEditor = useCallback(() => {
+  const openFullEditor = () => {
     const draft = cardRef.current?.draft();
     cardRef.current?.discard();
     const draftId = draft
@@ -533,147 +429,58 @@ export default function TasksScreen() {
       })
       : undefined;
     router.push({ pathname: '/new-task', params: { draftId } });
-  }, []);
+  };
 
   // Android back leaves select mode first.
-  useFocusEffect(useCallback(() => {
+  useFocusEffect(() => {
     if (selection == null) return;
     return registerBackHandler(() => {
       setSelection(null);
       return true;
     });
-  }, [selection]));
+  });
 
   // Android back folds the open card instead of leaving the screen.
-  useFocusEffect(useCallback(() => {
+  useFocusEffect(() => {
     if (expandedId == null) return;
     return registerBackHandler(closeCard);
-  }, [closeCard, expandedId]));
+  });
 
-  // Every account that can own a list, plus this device.
-  const listAccounts = useMemo(() => {
-    // Web goes through the proxy, which owns its own accounts.
-    if (process.env.EXPO_OS === 'web') return [];
-    const seen = new Map<string, string>();
-    for (const list of lists) {
-      if (list.account_id && !seen.has(list.account_id)) {
-        seen.set(list.account_id, list.account_name ?? list.account_id);
+  const handleReorder = (next: Task[]) => {
+    const entries: ReorderEntry[] = [];
+    next.forEach((task, index) => {
+      const order = (index + 1) * 10;
+      if (task.sort_order !== order) {
+        entries.push({
+          taskId: task.id,
+          accountId: task.account_id,
+          sort_order: order,
+          etag: task.etag,
+        });
       }
-    }
-    if (!seen.has(LOCAL_ACCOUNT_ID)) seen.set(LOCAL_ACCOUNT_ID, LOCAL_ACCOUNT_NAME);
-    return [...seen].map(([id, name]) => ({ id, name }));
-  }, [lists]);
-  const selectedListAccountId = lists.find((list) => list.id === selectedListId)?.account_id;
+    });
+    if (entries.length > 0) reorderTasks(entries);
+  };
 
-  const handleCreateList = useCallback(async (name: string, accountId?: string) => {
-    try {
-      const list = await createList.mutateAsync({
-        name,
-        account_id: accountId ?? selectedListAccountId ?? listAccounts[0]?.id,
-      });
-      setSelectedListId(list.id);
-      setCreateListOpen(false);
-    } catch (error) {
-      setAlert({
-        title: 'Could not create list',
-        message: error instanceof Error && error.message ? error.message : 'Please try again.',
-      });
-    }
-  }, [createList, listAccounts, selectedListAccountId, setSelectedListId]);
-  useEffect(() => {
-    handleCreateListRef.current = (name) => handleCreateList(name);
-  }, [handleCreateList]);
-
-  const handleReorder = useCallback(
-    (next: Task[]) => {
-      const entries: ReorderEntry[] = [];
-      next.forEach((task, index) => {
-        const order = (index + 1) * 10;
-        if (task.sort_order !== order) {
-          entries.push({
-            taskId: task.id,
-            accountId: task.account_id,
-            sort_order: order,
-            etag: task.etag,
-          });
-        }
-      });
-      if (entries.length > 0) reorderTasks(entries);
-    },
-    [reorderTasks]
-  );
-
-  const toggleSection = useCallback((key: string) => {
+  const toggleSection = (key: string) => {
     setCollapsed((prev) => ({ ...prev, [key]: !prev[key] }));
-  }, []);
+  };
 
   // Issues follow the same list and tag filters as to-dos: a CalDAV list hides
   // them, a repo list shows only its own, and a tag matches label names.
-  const githubIssues = useMemo(
-    () =>
-      selectedList
-        ? []
-        : allIssues.filter((issue) => {
-            if (repoFilter && issue.repo.toLowerCase() !== repoFilter.toLowerCase()) return false;
-            if (selectedTag && !issue.labels.some((l) => l.name === selectedTag)) return false;
-            return true;
-          }),
-    [allIssues, repoFilter, selectedList, selectedTag]
-  );
-  const selectedTasks = useMemo(() => {
-    if (!selection) return [];
-    const byId = new Map(flattenTasks(allTasks).map((task) => [task.id, task]));
-    return selection.map((id) => byId.get(id)).filter((task): task is Task => task != null);
-  }, [allTasks, selection]);
-
-  const runBulk = useCallback(
-    (input: Parameters<typeof bulk>[0]) => {
-      setSelection(null);
-      if (input.tasks.length === 0) return;
-      bulk(input)
-        .then(({ failed, total }) => {
-          if (failed) {
-            setAlert({
-              title: `${failed} of ${total} didn't go through`,
-              message: 'Check your connection and try those again.',
-            });
-          }
-        })
-        .catch(() => setAlert({ title: 'Something went wrong', message: 'Please try again.' }));
-    },
-    [bulk]
-  );
-
-  /** Merge: the first pick keeps its title, the rest join its notes. */
-  const mergeSelected = useCallback(async () => {
-    const [keep, ...rest] = selectedTasks;
-    if (!keep || rest.length === 0) return;
-    const lines = rest.map((task) => {
-      const notes = task.markdown.trim();
-      return notes ? `- ${task.title}\n${notes.replace(/^/gm, '  ')}` : `- ${task.title}`;
-    });
-    const markdown = [keep.markdown.trim(), lines.join('\n')].filter(Boolean).join('\n\n');
-    const tags = [...new Set([...keep.tags, ...rest.flatMap((task) => task.tags)])];
-    setSelection(null);
-    try {
-      await updateTask({
-        taskId: keep.id,
-        accountId: keep.account_id,
-        patch: { markdown, tags, etag: keep.etag },
+  const githubIssues = selectedList
+    ? []
+    : allIssues.filter((issue) => {
+        if (repoFilter && issue.repo.toLowerCase() !== repoFilter.toLowerCase()) return false;
+        if (selectedTag && !issue.labels.some((l) => l.name === selectedTag)) return false;
+        return true;
       });
-      runBulk({ kind: 'delete', tasks: rest });
-    } catch (error) {
-      setAlert({
-        title: 'Could not merge',
-        message: error instanceof ApiError ? error.message : 'Please try again.',
-      });
-    }
-  }, [runBulk, selectedTasks, updateTask]);
-
   const isLoading = tasksQuery.isLoading;
   const nativeStartup = process.env.EXPO_OS !== 'web' && isLoading;
   const refresh = () => {
     setPulling(true);
+    // Someone pulling to refresh wants to be sure, so download every list, changed or not.
+    forgetListMemory();
     Promise.allSettled([
       tasksQuery.refetch(),
       githubEnabled ? githubQuery.refetch() : Promise.resolve(),
@@ -698,6 +505,49 @@ export default function TasksScreen() {
       : nativeStartup
         ? 'Syncing tasks…'
         : `${visibleOpen} open${percent != null && percent > 0 ? ` · ${percent}% done` : ''}${selectedList?.account_name ? ` · ${selectedList.account_name}` : ''}`;
+
+  // Search can open a finished to-do from further down, so draw at least that far.
+  const completedShown = Math.max(
+    completedPages * COMPLETED_PAGE,
+    completed.findIndex((task) => task.id === expandedId) + 1,
+  );
+  const sections = [
+    { key: 'pinned', rows: pinned.length, collapsed: !!collapsed.pinned },
+    ...BUCKET_ORDER.map((key) => ({ key, rows: buckets[key].length, collapsed: !!collapsed[key] })),
+    { key: 'completed', rows: Math.min(completed.length, completedShown), collapsed: !!collapsed.completed },
+  ];
+  const openRows = sections.reduce((sum, section) => sum + (section.collapsed ? 0 : section.rows), 0);
+  const rowLimits = shareRows(sections, useRowBudget(openRows));
+
+  const renderRow = (task: Task) =>
+    task.id === expandedId ? (
+      <TaskCard
+        key={task.id}
+        ref={cardRef}
+        task={task}
+        lists={lists}
+        defaultListId={task.list_id}
+        availableTags={allTags}
+        onClose={handleCardClose}
+        onToggleComplete={handleToggle}
+        onToggleChild={handleToggle}
+        onAddChild={handleAddChild}
+        onPlaced={revealCard}
+      />
+    ) : (
+      <TaskItem
+        key={task.id}
+        task={task}
+        onToggle={handleToggle}
+        onOpen={handleOpen}
+        onLongPress={startSelecting}
+        selecting={selection != null}
+        checked={selection?.includes(task.id) ?? false}
+        showList={!selectedListId}
+        dimmed={expandedId != null}
+        selected={twoPane && paneTask != null && matchesTask(task, paneTask)}
+      />
+    );
 
   const listView = (
     <>
@@ -896,39 +746,13 @@ export default function TasksScreen() {
                 onToggle={() => (closeCard() ? undefined : toggleSection('pinned'))}>
                 <DraggableColumn
                   data={pinned}
+                  limit={rowLimits.pinned}
                   keyExtractor={(task) => task.id}
                   onReorder={handleReorder}
                   indicatorColor={colors.accent}
                   dragEnabled={expandedId == null && selection == null}
                   onHold={startSelecting}
-                  renderItem={(task) =>
-                    task.id === expandedId ? (
-                      <TaskCard
-                        ref={cardRef}
-                        task={task}
-                        lists={lists}
-                        defaultListId={task.list_id}
-                        availableTags={allTags}
-                        onClose={handleCardClose}
-                        onToggleComplete={handleToggle}
-                        onToggleChild={handleToggle}
-                        onAddChild={handleAddChild}
-                        onPlaced={revealCard}
-                      />
-                    ) : (
-                      <TaskItem
-                        task={task}
-                        onToggle={handleToggle}
-                        onOpen={handleOpen}
-                        onLongPress={startSelecting}
-                        selecting={selection != null}
-                        checked={selection?.includes(task.id) ?? false}
-                        showList={!selectedListId}
-                        dimmed={expandedId != null}
-                        selected={twoPane && paneTask != null && matchesTask(task, paneTask)}
-                      />
-                    )
-                  }
+                  renderItem={renderRow}
                 />
               </Section>
             ) : null}
@@ -941,39 +765,13 @@ export default function TasksScreen() {
                 onToggle={() => (closeCard() ? undefined : toggleSection(key))}>
                 <DraggableColumn
                   data={buckets[key]}
+                  limit={rowLimits[key]}
                   keyExtractor={(task) => task.id}
                   onReorder={handleReorder}
                   indicatorColor={colors.accent}
                   dragEnabled={expandedId == null && selection == null}
                   onHold={startSelecting}
-                  renderItem={(task) =>
-                    task.id === expandedId ? (
-                      <TaskCard
-                        ref={cardRef}
-                        task={task}
-                        lists={lists}
-                        defaultListId={task.list_id}
-                        availableTags={allTags}
-                        onClose={handleCardClose}
-                        onToggleComplete={handleToggle}
-                        onToggleChild={handleToggle}
-                        onAddChild={handleAddChild}
-                        onPlaced={revealCard}
-                      />
-                    ) : (
-                      <TaskItem
-                        task={task}
-                        onToggle={handleToggle}
-                        onOpen={handleOpen}
-                        onLongPress={startSelecting}
-                        selecting={selection != null}
-                        checked={selection?.includes(task.id) ?? false}
-                        showList={!selectedListId}
-                        dimmed={expandedId != null}
-                        selected={twoPane && paneTask != null && matchesTask(task, paneTask)}
-                      />
-                    )
-                  }
+                  renderItem={renderRow}
                 />
               </Section>
             ))}
@@ -984,36 +782,24 @@ export default function TasksScreen() {
                 count={completed.length}
                 collapsed={!!collapsed.completed}
                 onToggle={() => (closeCard() ? undefined : toggleSection('completed'))}>
-                {completed.map((task) =>
-                  task.id === expandedId ? (
-                    <TaskCard
-                      key={task.id}
-                      ref={cardRef}
-                      task={task}
-                      lists={lists}
-                      defaultListId={task.list_id}
-                      availableTags={allTags}
-                      onClose={handleCardClose}
-                      onToggleComplete={handleToggle}
-                      onToggleChild={handleToggle}
-                      onAddChild={handleAddChild}
-                      onPlaced={revealCard}
-                    />
-                  ) : (
-                    <TaskItem
-                      key={task.id}
-                      task={task}
-                      onToggle={handleToggle}
-                      onOpen={handleOpen}
-                      onLongPress={startSelecting}
-                      selecting={selection != null}
-                      checked={selection?.includes(task.id) ?? false}
-                      showList={!selectedListId}
-                      dimmed={expandedId != null}
-                      selected={twoPane && paneTask != null && matchesTask(task, paneTask)}
-                    />
-                  )
-                )}
+                {completed.slice(0, Math.min(completedShown, rowLimits.completed)).map(renderRow)}
+                {completed.length > completedShown ? (
+                  <Pressable
+                    onPress={() => {
+                      haptics.tap();
+                      setCompletedPages(Math.ceil(completedShown / COMPLETED_PAGE) + 1);
+                    }}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Show more completed to-dos, ${completed.length - completedShown} hidden`}
+                    style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1, minHeight: 44, justifyContent: 'center', paddingLeft: 4 })}>
+                    <View className="flex-row items-center gap-2">
+                      <MaterialCommunityIcons name="chevron-down" size={18} color={colors.accent} />
+                      <Text style={{ color: colors.accent, fontSize: 15, fontWeight: '600' }}>
+                        Show {Math.min(COMPLETED_PAGE, completed.length - completedShown)} more
+                      </Text>
+                    </View>
+                  </Pressable>
+                ) : null}
                 {selection == null ? (
                   <Pressable
                     onPress={() => {
@@ -1276,132 +1062,5 @@ export default function TasksScreen() {
         )}
       </View>
     </View>
-  );
-}
-
-const HEADER_SF = {
-  '/brain-dump': 'brain.head.profile',
-  '/pomodoro': 'timer',
-} as const;
-
-/**
- * Shortcuts in the title row. Android: M3 standard icon buttons that morph
- * their shape while pressed, tonal when the timer runs. iOS 26: one Liquid
- * Glass capsule holding SF Symbols, like a system toolbar group.
- */
-function HeaderIcons({ items }: { items: { icon: React.ComponentProps<typeof MaterialCommunityIcons>['name']; label: string; href: keyof typeof HEADER_SF }[] }) {
-  const { colors, scheme } = useTheme();
-  const running = usePomodoroStore((s) => s.phase !== 'idle');
-  if (Platform.OS === 'android') {
-    // M3 Expressive connected button group; the timer button is "selected" while it runs.
-    return (
-      <ConnectedButtonGroup
-        items={items.map((item) => ({
-          icon: item.icon,
-          label: item.label,
-          selected: item.href === '/pomodoro' && running,
-          onPress: () => router.push(item.href),
-        }))}
-      />
-    );
-  }
-  const buttons = items.map((item) => {
-    const active = item.href === '/pomodoro' && running;
-    return (
-      <ElasticPressable
-        variant="button"
-        key={item.href}
-        onPress={() => {
-          haptics.tap();
-          router.push(item.href);
-        }}
-        accessibilityRole="button"
-        accessibilityLabel={active ? `${item.label}, running` : item.label}
-        android_ripple={{ color: colors.separator, borderless: true, radius: 22 }}
-        style={({ pressed }) => ({
-          width: 44,
-          height: 44,
-          borderRadius: pressed ? 12 : 22,
-          alignItems: 'center',
-          justifyContent: 'center',
-          backgroundColor: active && Platform.OS !== 'ios' ? colors.selectionBg : 'transparent',
-          opacity: pressed && Platform.OS === 'ios' ? 0.5 : 1,
-        })}>
-        {Platform.OS === 'ios' ? (
-          <SymbolView name={HEADER_SF[item.href]} size={20} weight="medium" tintColor={active ? colors.accent : colors.text} />
-        ) : (
-          <MaterialCommunityIcons name={item.icon} size={24} color={active ? colors.onSelectionBg : colors.text2} />
-        )}
-      </ElasticPressable>
-    );
-  });
-  if (Platform.OS === 'ios' && isLiquidGlassAvailable()) {
-    return (
-      <GlassView glassEffectStyle="regular" isInteractive colorScheme={scheme} style={{ flexDirection: 'row', borderRadius: 22, paddingHorizontal: 2 }}>
-        {buttons}
-      </GlassView>
-    );
-  }
-  return <View className="flex-row">{buttons}</View>;
-}
-
-function TasksEmptyState({
-  error,
-  onRetry,
-  onConnect,
-  onAdd,
-}: {
-  error: unknown;
-  onRetry: () => void;
-  onConnect: () => void;
-  onAdd: () => void;
-}) {
-  if (error) {
-    const message =
-      error instanceof ApiError ? error.message : 'Could not load tasks.';
-    const needsAccount = isMissingCalDavAccountError(error);
-
-    if (needsAccount) {
-      return (
-        <EmptyState
-          icon="cloud-outline"
-          title="Connect a CalDAV account"
-          subtitle="Patchwork syncs tasks from Nextcloud, iCloud, or any CalDAV server. Add an account to get started."
-          actions={[
-            { label: 'Connect account', onPress: onConnect, variant: 'filled' },
-            { label: 'Retry', onPress: onRetry, variant: 'tonal' },
-          ]}
-        />
-      );
-    }
-
-    return (
-      <EmptyState
-        icon="cloud-alert-outline"
-        title="Couldn't load tasks"
-        subtitle={message}
-        actions={[
-          { label: 'Retry', onPress: onRetry, variant: 'filled' },
-          { label: 'Connect account', onPress: onConnect, variant: 'tonal' },
-        ]}
-      />
-    );
-  }
-
-  return (
-    <EmptyState
-      icon="checkbox-marked-circle-outline"
-      title="No tasks yet"
-      subtitle={
-        Platform.OS === 'web'
-          ? 'Create a task to fill this list.'
-          : 'Tap + to add your first task, or pull down to refresh.'
-      }
-      actions={
-        Platform.OS !== 'web'
-          ? [{ label: 'Add task', onPress: onAdd, variant: 'filled' }]
-          : undefined
-      }
-    />
   );
 }

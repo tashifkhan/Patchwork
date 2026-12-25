@@ -1,5 +1,5 @@
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, type ScrollViewInstance } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
@@ -101,17 +101,19 @@ function DayCalendar({ model }: { model: CalendarModel }) {
   const firstMinute = timed.length ? Math.min(...timed.map((it) => minuteOfDay(it.block!.start))) : 8 * 60;
   const focusMinute = selected === todayKey ? minuteOfDay(now) : firstMinute;
   const placed = useRef(false);
-  useEffect(() => {
-    if (!viewport) return;
+  const centre = useEffectEvent(() => {
     const y = Math.max(0, (focusMinute / 60) * hour + TIMELINE_PAD - (selected === todayKey ? viewport / 3 : 24));
     const animated = placed.current;
     placed.current = true;
-    const frame = requestAnimationFrame(() =>
+    return requestAnimationFrame(() =>
       (scrollRef.current as unknown as ScrollViewInstance | null)?.scrollTo({ y, animated })
     );
+  });
+  // Recenter on a new day, a tap on a day, or once the size is known; not every minute.
+  useEffect(() => {
+    if (!viewport) return;
+    const frame = centre();
     return () => cancelAnimationFrame(frame);
-    // Recenter on a new day, a tap on a day, or once the size is known; not every minute.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selected, recenter, viewport]);
 
   const scrollY = useSharedValue(0);

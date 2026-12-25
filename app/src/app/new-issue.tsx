@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Image } from 'expo-image';
 import { Stack, router, useLocalSearchParams } from 'expo-router';
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { Platform } from 'react-native';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 
@@ -39,6 +39,7 @@ import { useTheme } from '@/components/theme/context';
 import { jiraAccountLabel, useJiraBoards } from '@/features/boards/use-board-detail';
 import { useJiraPeople } from '@/features/boards/use-jira-people';
 import { queryKeys } from '@/lib/query-client';
+import type { JiraCredentials } from '@/lib/credentials-types';
 import { haptics } from '@/lib/haptics';
 import { createJiraIssueOrQueue } from '@/features/sync/replay';
 import { handleJiraError } from '@/stores/jira-session-store';
@@ -70,7 +71,7 @@ export default function NewIssueScreen() {
   const jira = useJiraBoards();
   const scope = useSettingsStore((s) => s.jiraIssueScope);
 
-  const creatable = useMemo(() => (jira.data ?? []).filter((board) => board.projectKey), [jira.data]);
+  const creatable = (jira.data ?? []).filter((board) => board.projectKey);
   const [boardChoice, setBoardChoice] = useState<{
     accountId?: string;
     id?: number;
@@ -85,7 +86,7 @@ export default function NewIssueScreen() {
         (!boardChoice.accountId || candidate.accountId === boardChoice.accountId)
     ) ?? creatable[0];
   const credentials = jira.accounts.find((account) => account.id === board?.accountId) ?? null;
-  const headers = useMemo(() => (credentials ? jiraImageHeaders(credentials) : undefined), [credentials]);
+  const headers = credentials ? jiraImageHeaders(credentials) : undefined;
 
   const [summary, setSummary] = useState('');
   const [description, setDescription] = useState('');
@@ -158,42 +159,44 @@ export default function NewIssueScreen() {
   async function create() {
     if (!canCreate || !credentials || !board) return;
     setCreating(true);
-    try {
-      const created = await createJiraIssueOrQueue(credentials, {
-        board,
-        summary,
-        description,
-        labels,
-        duedate,
-        assigneeId: assignee === 'me' ? credentials.account.accountId : (assignee?.accountId ?? null),
-        reporterId: reporter && reporter.accountId !== credentials.account.accountId ? reporter.accountId : undefined,
-        componentIds: componentIds.filter((id) => components.data?.some((component) => component.id === id)),
-        issueTypeId: type?.id,
-        priorityId,
-        column,
-        firstColumn: columns[0],
-        sprintId: sprint?.id,
-      });
-      haptics.success();
-      if (!created) {
-        // Offline: it sits in the outbox and goes to Jira once back online.
-        router.back();
-        return;
-      }
-      await client.invalidateQueries({ queryKey: ['jira', 'board'] });
+    await send(credentials, board)
+      .catch((cause: unknown) => {
+        haptics.error();
+        handleJiraError(cause, credentials.id);
+        setError(cause instanceof Error ? cause.message : 'Jira did not create the issue.');
+      })
+      .finally(() => setCreating(false));
+  }
+
+  async function send(account: JiraCredentials, target: JiraBoard) {
+    const created = await createJiraIssueOrQueue(account, {
+      board: target,
+      summary,
+      description,
+      labels,
+      duedate,
+      assigneeId: assignee === 'me' ? account.account.accountId : (assignee?.accountId ?? null),
+      reporterId: reporter && reporter.accountId !== account.account.accountId ? reporter.accountId : undefined,
+      componentIds: componentIds.filter((id) => components.data?.some((component) => component.id === id)),
+      issueTypeId: type?.id,
+      priorityId,
+      column,
+      firstColumn: columns[0],
+      sprintId: sprint?.id,
+    });
+    haptics.success();
+    if (!created) {
+      // Offline: it sits in the outbox and goes to Jira once back online.
       router.back();
-      // Show it straight away, ready for more edits.
-      router.push({
-        pathname: '/deck/issue/[key]',
-        params: { key: created.key, account: credentials.id },
-      });
-    } catch (cause) {
-      haptics.error();
-      handleJiraError(cause, credentials.id);
-      setError(cause instanceof Error ? cause.message : 'Jira did not create the issue.');
-    } finally {
-      setCreating(false);
+      return;
     }
+    await client.invalidateQueries({ queryKey: ['jira', 'board'] });
+    router.back();
+    // Show it straight away, ready for more edits.
+    router.push({
+      pathname: '/deck/issue/[key]',
+      params: { key: created.key, account: account.id },
+    });
   }
 
   if (jira.isLoading && creatable.length === 0) {
