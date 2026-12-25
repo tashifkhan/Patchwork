@@ -171,8 +171,7 @@ export function FloatingTabBar({ state, emitter, navigateToTab }: FloatingTabBar
   // Expand when the user switches among main tabs.
   useEffect(() => {
     if (!searchFocused) expand();
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- only on route change
-  }, [activeRoute]);
+  }, [activeRoute, searchFocused, expand]);
 
   const bottom = Math.max(insets.bottom, 10) + FLOATING_TAB_BAR_MARGIN;
 

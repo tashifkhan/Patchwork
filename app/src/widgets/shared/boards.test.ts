@@ -9,8 +9,8 @@ import {
   emptyBoardsProps,
   isOverdue,
   jiraWidgetSprint,
-  withoutNulls,
 } from './boards';
+import { withoutNulls } from './without-nulls';
 
 const now = new Date(2026, 10, 13, 10, 0, 0);
 

@@ -18,6 +18,7 @@ test('CalDAV identifies calendars by namespace and reads successful properties',
             <d:displayname>Tasks &amp; notes</d:displayname>
             <d:resourcetype><calendar xmlns="urn:ietf:params:xml:ns:caldav"/></d:resourcetype>
             <c:supported-calendar-component-set><c:comp name="VTODO"/></c:supported-calendar-component-set>
+            <getctag xmlns="http://calendarserver.org/ns/">42</getctag>
           </d:prop>
           <d:status>HTTP/1.1 200 OK</d:status>
         </d:propstat>
@@ -29,6 +30,7 @@ test('CalDAV identifies calendars by namespace and reads successful properties',
     name: 'Tasks & notes',
     is_deck: false,
     supported_components: ['VTODO'],
+    tag: '42',
   }]);
 });
 

@@ -1,7 +1,7 @@
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import * as ImagePicker from 'expo-image-picker';
 import { Stack, router, useLocalSearchParams } from 'expo-router';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Keyboard, Platform, Pressable } from 'react-native';
 import Animated, { FadeIn, LinearTransition } from 'react-native-reanimated';
 
@@ -22,7 +22,6 @@ import { NativeAlert } from '@/components/ui/native-alert';
 import { SegmentedChoice } from '@/components/ui/segmented-choice';
 import { SheetSurface } from '@/components/ui/sheet-surface';
 import { HeaderTextButton } from '@/components/settings/settings-list';
-import { useDeviceCalendars } from '@/hooks/use-calendars';
 import { useCreateGitHubIssue, useGitHubIssues } from '@/features/github/queries';
 import { useTaskLists, useTasks } from '@/features/tasks/queries';
 import { useCreateTaskList, useCreateTaskWithChecklist } from '@/features/tasks/mutations';
@@ -41,9 +40,9 @@ import { useUiStore } from '@/stores/ui-store';
 import { KeyboardScrollView } from '@/components/ui/keyboard';
 import { ScrollView, Text, TextInput, View } from '@/tw';
 import { AI_ICON as aiIcon } from '@/lib/ai-icon';
-
-type IconName = React.ComponentProps<typeof MaterialCommunityIcons>['name'];
-
+import { labelsInRepo } from '@/features/tasks/tasks-view';
+import { decodeXml } from '@/lib/xml-text';
+import { AiChip, AiIconButton, CalendarChoice, Heading, IOS, TEXT_INSET, type IconName } from '@/features/tasks/new-task-pieces';
 
 const PRIORITIES: { label: string; value: number | null }[] = [
   { label: 'None', value: null },
@@ -52,22 +51,12 @@ const PRIORITIES: { label: string; value: number | null }[] = [
   { label: 'High', value: 1 },
 ];
 
-/** Left edge shared by title, notes and tags (checkbox touch target minus its pull-in). */
-const TEXT_INSET = 34;
-
 const SPATIAL = LinearTransition.springify()
   .damping(SPRING.spatialSlow.damping)
   .stiffness(SPRING.spatialSlow.stiffness);
 
 type AiBusy = 'text' | 'photo' | null;
 
-/**
- * Add dialog, laid out like the Things detail page: a big title, live
- * Markdown notes, tags, checklist, and one soft surface of details. The AI
- * row turns what you typed (or a photo) into staged to-dos for review; it
- * replaces the old AI tab.
- */
-const IOS = Platform.OS === 'ios';
 /** Android creates on a full page (`TaskComposer`), not in a sheet. */
 const ANDROID_PAGE = Platform.OS === 'android';
 
@@ -92,11 +81,8 @@ export default function NewTaskScreen() {
     clearCreateHandoff(draftId);
   }, [draftId]);
 
-  const lists = useMemo(
-    () => (listsQuery.data ?? []).filter((list) => !list.is_deck),
-    [listsQuery.data],
-  );
-  const availableTags = useMemo(() => collectAllTags(tasksQuery.data ?? []), [tasksQuery.data]);
+  const lists = (listsQuery.data ?? []).filter((list) => !list.is_deck);
+  const availableTags = collectAllTags(tasksQuery.data ?? []);
   const contextualListId =
     handoff?.task?.list_id && lists.some((list) => list.id === handoff.task?.list_id)
       ? handoff.task.list_id
@@ -112,13 +98,9 @@ export default function NewTaskScreen() {
   const params = useLocalSearchParams<{ repo?: string }>();
   const githubConnection = useGitHubSessionStore((s) => s.state);
   const githubRepositories = useSettingsStore((s) => s.githubRepositories);
-  const writableRepos = useMemo(
-    () =>
-      githubConnection.status === 'connected'
-        ? githubRepositories.filter((r) => r.canWriteIssues !== false)
-        : [],
-    [githubConnection.status, githubRepositories],
-  );
+  const writableRepos = githubConnection.status === 'connected'
+      ? githubRepositories.filter((r) => r.canWriteIssues !== false)
+      : [];
   const [repoName, setRepoName] = useState<string | null>(
     typeof params.repo === 'string' && params.repo ? params.repo : null,
   );
@@ -129,16 +111,7 @@ export default function NewTaskScreen() {
   const issuesQuery = useGitHubIssues();
   // "Assign to me" means the account that owns the chosen repository.
   const viewerLogin = githubAccountFor(githubConnection, repo?.accountId)?.account.login ?? null;
-  const repoLabels = useMemo(() => {
-    if (!repo) return [];
-    const set = new Set<string>();
-    for (const issue of issuesQuery.data?.issues ?? []) {
-      if (issue.repo.toLowerCase() === repo.fullName.toLowerCase()) {
-        issue.labels.forEach((label) => set.add(label.name));
-      }
-    }
-    return [...set];
-  }, [issuesQuery.data?.issues, repo]);
+  const repoLabels = labelsInRepo(issuesQuery.data?.issues ?? [], repo?.fullName ?? null);
   function setListId(id: string) {
     setRepoName(null);
     setListIdState(id);
@@ -211,6 +184,14 @@ export default function NewTaskScreen() {
     }, 750);
   }
 
+  async function askAi(kind: AiBusy, request: Promise<{ tasks: AiGeneratedTask[] }>, fallback: string) {
+    setAiBusy(kind);
+    await request
+      .then((response) => review(response.tasks))
+      .catch((error: unknown) => setAiError(error instanceof ApiError ? error.message : fallback))
+      .finally(() => setAiBusy(null));
+  }
+
   async function generateFromText() {
     const instruction = [title, notes]
       .map((part) => part.trim())
@@ -223,19 +204,11 @@ export default function NewTaskScreen() {
       return;
     }
     Keyboard.dismiss();
-    setAiBusy('text');
-    try {
-      const response = await draftTasks({
-        instruction,
-        available_lists: lists,
-        available_tags: availableTags,
-      });
-      review(response.tasks);
-    } catch (error) {
-      setAiError(error instanceof ApiError ? error.message : 'Could not reach the AI.');
-    } finally {
-      setAiBusy(null);
-    }
+    await askAi(
+      'text',
+      draftTasks({ instruction, available_lists: lists, available_tags: availableTags }),
+      'Could not reach the AI.',
+    );
   }
 
   async function generateFromPhoto(source: 'camera' | 'library') {
@@ -258,21 +231,17 @@ export default function NewTaskScreen() {
         : await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.5 });
     const asset = result.canceled ? null : result.assets[0];
     if (!asset) return;
-    setAiBusy('photo');
-    try {
-      const response = await ocrUploadImage({
+    await askAi(
+      'photo',
+      ocrUploadImage({
         uri: asset.uri,
         mimeType: asset.mimeType ?? 'image/jpeg',
         fileName: asset.fileName ?? undefined,
         availableLists: lists,
         availableTags,
-      });
-      review(response.tasks);
-    } catch (error) {
-      setAiError(error instanceof ApiError ? error.message : 'Could not read that image.');
-    } finally {
-      setAiBusy(null);
-    }
+      }),
+      'Could not read that image.',
+    );
   }
 
   // ── Create ─────────────────────────────────────────────────────────────
@@ -282,87 +251,89 @@ export default function NewTaskScreen() {
     if (!canSubmit || submittingRef.current) return;
     submittingRef.current = true;
     setIsSubmitting(true);
+    await submit()
+      .catch((error: unknown) => {
+        // GitHub failures are GitHubErrors with readable messages (permissions,
+        // missing labels), so show those rather than a generic line.
+        const message =
+          error instanceof Error && error.message
+            ? error.message
+            : repo
+              ? 'Could not create the issue.'
+              : 'Could not create the to-do.';
+        setErrorMessage(cleanErrorMessage(message));
+      })
+      .finally(() => {
+        submittingRef.current = false;
+        setIsSubmitting(false);
+      });
+  }
 
+  async function submit() {
     // A checklist item typed but not committed with return still counts.
     const pending = checklistDraft.trim();
     const items = pending ? [...checklist, pending] : checklist;
 
-    try {
-      if (repo) {
-        // The checklist becomes a GitHub task list at the end of the body.
-        const taskList = items.map((item) => `- [ ] ${item}`).join('\n');
-        const body = [notes.trim(), taskList].filter(Boolean).join('\n\n');
-        await createIssue.mutateAsync({
-          repository: repo,
-          issue: {
-            title: title.trim(),
-            body,
-            labels: normalizeTags(tags),
-            assignees: assignMe && viewerLogin ? [viewerLogin] : [],
-          },
-        });
-        haptics.success();
-        router.back();
-        return;
-      }
-      const { progress, failed } = await createWithChecklist({
-        task: {
-          list_id: listId,
+    if (repo) {
+      // The checklist becomes a GitHub task list at the end of the body.
+      const taskList = items.map((item) => `- [ ] ${item}`).join('\n');
+      const body = [notes.trim(), taskList].filter(Boolean).join('\n\n');
+      await createIssue.mutateAsync({
+        repository: repo,
+        issue: {
           title: title.trim(),
-          markdown: notes.trim(),
-          tags: normalizeTags(tags),
-          due_at: dueAt,
-          start_at: startAt,
-          reminder_at: reminderAt,
-          priority,
+          body,
+          labels: normalizeTags(tags),
+          assignees: assignMe && viewerLogin ? [viewerLogin] : [],
         },
-        checklist: items.map((title) => ({ title })),
       });
-      const created = progress.parent;
+      haptics.success();
+      router.back();
+      return;
+    }
+    const { progress, failed } = await createWithChecklist({
+      task: {
+        list_id: listId,
+        title: title.trim(),
+        markdown: notes.trim(),
+        tags: normalizeTags(tags),
+        due_at: dueAt,
+        start_at: startAt,
+        reminder_at: reminderAt,
+        priority,
+      },
+      checklist: items.map((title) => ({ title })),
+    });
+    const created = progress.parent;
 
-      let calendarFailed = false;
-      if (calendarId && hasSchedule) {
-        try {
-          await addTaskToCalendar({
+    const calendarFailed =
+      calendarId && hasSchedule
+        ? await addTaskToCalendar({
             calendarId,
             title: created.title,
             notes: created.markdown,
             startAt: created.start_at,
             dueAt: created.due_at,
             reminderAt: created.reminder_at,
-          });
-        } catch {
-          calendarFailed = true;
-        }
-      }
+          }).then(
+            () => false,
+            () => true,
+          )
+        : false;
 
-      const problems: string[] = [];
-      if (calendarFailed) problems.push('it could not be added to your calendar');
-      if (failed.length > 0) {
-        problems.push(`checklist items not created: ${failed.map((item) => `"${item.title}"`).join(', ')}`);
-      }
-      if (problems.length > 0) {
-        setCreatedWithWarnings(true);
-        setWarningTask(taskRef(created));
-        setErrorMessage(`The to-do was created, but ${problems.join(' and ')}.`);
-        return;
-      }
-      haptics.success();
-      router.back();
-    } catch (error) {
-      // GitHub failures are GitHubErrors with readable messages (permissions,
-      // missing labels), so show those rather than a generic line.
-      const message =
-        error instanceof Error && error.message
-          ? error.message
-          : repo
-            ? 'Could not create the issue.'
-            : 'Could not create the to-do.';
-      setErrorMessage(cleanErrorMessage(message));
-    } finally {
-      submittingRef.current = false;
-      setIsSubmitting(false);
+    const problems: string[] = [];
+    if (calendarFailed) problems.push('it could not be added to your calendar');
+    if (failed.length > 0) {
+      problems.push(`checklist items not created: ${failed.map((item) => `"${item.title}"`).join(', ')}`);
     }
+    if (problems.length > 0) {
+      setCreatedWithWarnings(true);
+      setWarningTask(taskRef(created));
+      setErrorMessage(`The to-do was created, but ${problems.join(' and ')}.`);
+      return;
+    }
+    haptics.success();
+    router.back();
   }
 
   // ── Empty / loading states ─────────────────────────────────────────────
@@ -978,224 +949,7 @@ export default function NewTaskScreen() {
   );
 }
 
-/** The AI actions. iOS: capsules. Android: the M3 filled tonal button. */
-function AiChip({
-  icon,
-  label,
-  emphasized,
-  onPress,
-}: {
-  icon: IconName;
-  label: string;
-  emphasized?: boolean;
-  onPress: () => void;
-}) {
-  const { colors } = useTheme();
-  return (
-    <Pressable
-      onPress={() => {
-        haptics.tap();
-        onPress();
-      }}
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      android_ripple={{ color: colors.separator }}
-      style={({ pressed }) => IOS ? ({
-        // iOS: prominent capsule for the main action, gray bordered capsules for the rest.
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 6,
-        height: 36,
-        paddingLeft: 12,
-        paddingRight: 14,
-        borderRadius: 18,
-        backgroundColor: emphasized ? colors.accent : colors.bg3,
-        opacity: pressed ? 0.7 : 1,
-      }) : ({
-        // M3 Expressive filled tonal button: 40dp, round, squares up when pressed.
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 8,
-        height: 40,
-        paddingLeft: 16,
-        paddingRight: 20,
-        borderRadius: pressed ? 12 : 20,
-        borderCurve: 'continuous',
-        overflow: 'hidden',
-        backgroundColor: emphasized ? colors.primaryContainer : colors.bg3,
-      })}>
-      <MaterialCommunityIcons
-        name={icon}
-        size={18}
-        color={IOS ? (emphasized ? colors.onAccent : colors.accent) : emphasized ? colors.onPrimaryContainer : colors.accent}
-      />
-      <Text
-        style={{
-          fontSize: IOS ? 15 : 14,
-          fontWeight: IOS ? '600' : '500',
-          letterSpacing: IOS ? 0 : 0.1,
-          color: IOS ? (emphasized ? colors.onAccent : colors.accent) : emphasized ? colors.onPrimaryContainer : colors.text,
-        }}>
-        {label}
-      </Text>
-    </Pressable>
-  );
-}
-
-/** M3 Expressive standard icon button, tonal, for the Android AI inputs. */
-function AiIconButton({
-  icon,
-  label,
-  onPress,
-}: {
-  icon: IconName;
-  label: string;
-  onPress: () => void;
-}) {
-  const { colors } = useTheme();
-  return (
-    <Pressable
-      onPress={() => {
-        haptics.tap();
-        onPress();
-      }}
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      android_ripple={{ color: colors.separator }}
-      style={({ pressed }) => ({
-        width: 40,
-        height: 40,
-        alignItems: 'center',
-        justifyContent: 'center',
-        borderRadius: pressed ? 12 : 20,
-        borderCurve: 'continuous',
-        overflow: 'hidden',
-        backgroundColor: colors.bg3,
-      })}>
-      <MaterialCommunityIcons name={icon} size={22} color={colors.accent} />
-    </Pressable>
-  );
-}
-
-function Heading({ title }: { title: string }) {
-  const { colors } = useTheme();
-  if (IOS) {
-    // iOS grouped-list section header: small, secondary.
-    return (
-      <Text style={{ marginTop: 28, paddingBottom: 8, paddingHorizontal: 4, fontSize: 13, color: colors.text2 }}>
-        {title}
-      </Text>
-    );
-  }
-  return (
-    <Text
-      style={{
-        marginTop: 28,
-        paddingBottom: 6,
-        fontSize: 17,
-        fontWeight: '700',
-        color: colors.accent,
-      }}>
-      {title}
-    </Text>
-  );
-}
-
-function CalendarChoice({
-  open,
-  selectedId,
-  onToggle,
-  onPick,
-}: {
-  open: boolean;
-  selectedId: string | null;
-  onToggle: () => void;
-  onPick: (calendarId: string | null) => void;
-}) {
-  const { colors } = useTheme();
-  // Listing calendars asks for OS permission, so only query once expanded.
-  const calendarsQuery = useDeviceCalendars(open || selectedId != null);
-  const calendars = calendarsQuery.data ?? [];
-  const selected = calendars.find((c) => c.id === selectedId);
-  return (
-    <View>
-      <Pressable
-        onPress={onToggle}
-        accessibilityRole="button"
-        accessibilityState={{ expanded: open }}
-        style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 56 }}>
-        <MaterialCommunityIcons name="calendar-plus" size={20} color={colors.accent} />
-        <Text className="text-sf-text flex-1 text-base">Add to calendar</Text>
-        <Text style={{ color: colors.text2, fontSize: 16 }}>{selected?.title ?? 'Off'}</Text>
-        <MaterialCommunityIcons
-          name={open ? 'chevron-up' : 'chevron-down'}
-          size={20}
-          color={colors.text3}
-        />
-      </Pressable>
-      {open ? (
-        <View style={{ paddingLeft: 32, paddingBottom: 8 }}>
-          <CalendarOption
-            title="Off"
-            color={null}
-            selected={selectedId == null}
-            onPress={() => onPick(null)}
-          />
-          {calendarsQuery.isLoading ? (
-            <Text className="text-sf-text-2 py-2 text-sm">Loading calendars…</Text>
-          ) : null}
-          {calendars.map((calendar) => (
-            <CalendarOption
-              key={calendar.id}
-              title={calendar.title}
-              color={calendar.color ?? null}
-              selected={calendar.id === selectedId}
-              onPress={() => onPick(calendar.id)}
-            />
-          ))}
-        </View>
-      ) : null}
-    </View>
-  );
-}
-
-function CalendarOption({
-  title,
-  color,
-  selected,
-  onPress,
-}: {
-  title: string;
-  color: string | null;
-  selected: boolean;
-  onPress: () => void;
-}) {
-  const { colors } = useTheme();
-  return (
-    <Pressable
-      onPress={onPress}
-      accessibilityRole="radio"
-      accessibilityState={{ selected }}
-      style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 44 }}>
-      <View
-        style={{ width: 12, height: 12, borderRadius: 6, backgroundColor: color ?? colors.gray }}
-      />
-      <Text className="text-sf-text flex-1 text-base">{title}</Text>
-      {selected ? <MaterialCommunityIcons name="check" size={20} color={colors.accent} /> : null}
-    </Pressable>
-  );
-}
-
 function cleanErrorMessage(message: string) {
   const xmlMessage = message.match(/<[^>]*message[^>]*>([\s\S]*?)<\/[^>]*message>/i)?.[1];
   return xmlMessage ? decodeXml(xmlMessage.trim()) : message;
-}
-
-function decodeXml(value: string) {
-  return value
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&quot;/g, '"')
-    .replace(/&apos;/g, "'")
-    .replace(/&amp;/g, '&');
 }

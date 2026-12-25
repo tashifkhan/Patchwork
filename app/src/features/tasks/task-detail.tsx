@@ -1,15 +1,13 @@
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
-import * as DocumentPicker from 'expo-document-picker';
 import * as Sharing from 'expo-sharing';
-import * as ImagePicker from 'expo-image-picker';
 import { Stack, router } from 'expo-router';
 import { createContext, use, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import { Keyboard, Linking, Platform, Pressable } from 'react-native';
 import Animated, { FadeIn, LinearTransition } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { matchesTask, taskKey, taskRef, type TaskRef } from './model';
-import { diffDraft, draftFromTask, type Draft } from './task-draft';
+import { matchesTask, taskKey, taskRef, type TaskRef } from '@/features/tasks/model';
+import { diffDraft, draftFromTask, type Draft } from '@/features/tasks/task-draft';
 import { ApiError } from '@/api/error';
 import type { AttachmentUpload, Task, TaskAttachment, TaskList } from '@/api/types';
 import { useTheme } from '@/components/theme/context';
@@ -25,7 +23,6 @@ import { ACTION_BAR_CLEARANCE, KeyboardScrollView } from '@/components/ui/keyboa
 import { LoadingState } from '@/components/ui/loading';
 import { NativeAlert } from '@/components/ui/native-alert';
 import { SegmentedChoice } from '@/components/ui/segmented-choice';
-import { useDeviceCalendars } from '@/hooks/use-calendars';
 import {
   useAddAttachment,
   useAttachmentAccess,
@@ -51,10 +48,11 @@ import { DURATION, SPRING } from '@/lib/motion';
 import { cancelTaskReminder } from '@/lib/notifications';
 import { useTabBarFabOffset } from '@/lib/tab-bar';
 import { collectAllTags, normalizeTags } from '@/features/tasks/tags';
-import { formatMinutes, taskTime, usePomodoroStore } from '@/stores/pomodoro-store';
 import { useTagPickerStore } from '@/features/tasks/tag-picker-store';
 import { useSettingsStore } from '@/stores/settings-store';
 import { Text, TextInput, View } from '@/tw';
+import { pickDocuments, pickPhotos } from '@/features/tasks/pick-attachments';
+import { CalendarCopy, Divider, FocusSection, Heading, PropertyCell, PropertyGroup, TEXT_INSET } from '@/features/tasks/task-detail-sections';
 
 const PRIORITIES: { label: string; value: number | null }[] = [
   { label: 'None', value: null },
@@ -71,12 +69,6 @@ function findByRef(tasks: Task[], ref: TaskRef): Task | null {
   }
   return null;
 }
-
-/**
- * Left edge shared by the breadcrumb, title, notes and tags: the checkbox's
- * 44dp touch target minus the 10dp it is pulled into the page margin.
- */
-const TEXT_INSET = 34;
 
 const SPATIAL = LinearTransition.springify()
   .damping(SPRING.spatialSlow.damping)
@@ -285,30 +277,30 @@ function TaskDocument({
   async function pickAttachment(source: AttachmentSource) {
     haptics.tap();
     Keyboard.dismiss();
-    try {
-      const files = source === 'files' ? await pickDocuments() : await pickPhotos(source);
-      for (const file of files) {
-        setUploading((current) => [...current, file]);
-        void queueWrite(async () => {
-          try {
-            await saveDraft(latest.current);
-          } catch (error) {
-            if (!isNetworkError(error)) throw error;
-          }
-          const { id, accountId, etag } = currentTask.current;
-          const updated = await addAttachment.mutateAsync({
-            taskId: id,
-            target: { uid: task.uid, title: latest.current.title || task.title, account_id: accountId, account_name: task.account_name },
-            etag,
-            file,
-          });
-          if (updated) rememberTask(updated);
-        })
-          .catch((error: unknown) => showWriteError(error, 'Could not attach file'))
-          .finally(() => setUploading((current) => current.filter((candidate) => candidate !== file)));
-      }
-    } catch (error) {
+    const picking = source === 'files' ? pickDocuments() : pickPhotos(source);
+    const files = await picking.catch((error: unknown) => {
       showWriteError(error, 'Could not open the picker');
+      return [];
+    });
+    for (const file of files) {
+      setUploading((current) => [...current, file]);
+      void queueWrite(async () => {
+        try {
+          await saveDraft(latest.current);
+        } catch (error) {
+          if (!isNetworkError(error)) throw error;
+        }
+        const { id, accountId, etag } = currentTask.current;
+        const updated = await addAttachment.mutateAsync({
+          taskId: id,
+          target: { uid: task.uid, title: latest.current.title || task.title, account_id: accountId, account_name: task.account_name },
+          etag,
+          file,
+        });
+        if (updated) rememberTask(updated);
+      })
+        .catch((error: unknown) => showWriteError(error, 'Could not attach file'))
+        .finally(() => setUploading((current) => current.filter((candidate) => candidate !== file)));
     }
   }
 
@@ -986,236 +978,6 @@ function TaskDocument({
       />
 
       {overlays}
-    </>
-  );
-}
-
-async function pickDocuments(): Promise<AttachmentUpload[]> {
-  const result = await DocumentPicker.getDocumentAsync({ multiple: true, copyToCacheDirectory: true });
-  if (result.canceled) return [];
-  return result.assets.map((asset) => ({
-    uri: asset.uri,
-    name: asset.name,
-    mime: asset.mimeType ?? 'application/octet-stream',
-  }));
-}
-
-async function pickPhotos(source: 'library' | 'camera'): Promise<AttachmentUpload[]> {
-  // The system photo picker grants access only to the selected items.
-  if (source === 'camera' && !(await ImagePicker.requestCameraPermissionsAsync()).granted) {
-    throw new ApiError(403, 'Allow camera access in Settings to attach a photo.');
-  }
-  const result = source === 'camera'
-    ? await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 0.8 })
-    : await ImagePicker.launchImageLibraryAsync({
-        mediaTypes: ['images'],
-        quality: 0.8,
-        allowsMultipleSelection: true,
-        selectionLimit: 10,
-      });
-  return result.canceled ? [] : result.assets.map(uploadFromAsset);
-}
-
-const EXTENSION_MIME: Record<string, string> = {
-  jpg: 'image/jpeg',
-  jpeg: 'image/jpeg',
-  png: 'image/png',
-  gif: 'image/gif',
-  webp: 'image/webp',
-  heic: 'image/heic',
-  heif: 'image/heif',
-};
-
-/**
- * The picker may re-encode (HEIC to JPEG when it compresses), so the file
- * extension and type follow the file it hands back, not the original name.
- */
-function uploadFromAsset(asset: ImagePicker.ImagePickerAsset): AttachmentUpload {
-  const extension = /\.([a-z0-9]+)(?:[?#].*)?$/i.exec(asset.uri)?.[1]?.toLowerCase() ?? 'jpg';
-  const mime = EXTENSION_MIME[extension] ?? asset.mimeType ?? 'image/jpeg';
-  const stem = asset.fileName?.replace(/\.[^.]+$/, '') || `IMG_${new Date().toISOString().replace(/\D/g, '').slice(0, 14)}`;
-  return { uri: asset.uri, name: `${stem}.${extension}`, mime };
-}
-
-function Divider() {
-  const { colors } = useTheme();
-  return <View style={{ height: 1, backgroundColor: colors.separator, marginVertical: 6 }} />;
-}
-
-/** Things-style section heading: accent label over a hairline. */
-function Heading({ title, detail }: { title: string; detail?: string }) {
-  const { colors } = useTheme();
-  return (
-    <View
-      className="flex-row items-end justify-between"
-      style={{ marginTop: 28, paddingBottom: 6 }}>
-      <Text style={{ fontSize: 17, fontWeight: '700', color: colors.accent }}>{title}</Text>
-      {detail ? (
-        <Text
-          style={{
-            fontSize: 14,
-            color: colors.text2,
-            fontVariant: ['tabular-nums'],
-          }}>
-          {detail}
-        </Text>
-      ) : null}
-    </View>
-  );
-}
-
-/** One soft M3 surface for all the property rows; spacing, not lines, separates them. */
-function PropertyGroup({ children }: { children: React.ReactNode }) {
-  const { colors } = useTheme();
-  return (
-    <View
-      style={{
-        marginTop: 6,
-        paddingHorizontal: 16,
-        paddingVertical: 4,
-        borderRadius: 24,
-        borderCurve: 'continuous',
-        backgroundColor: colors.bg2,
-      }}>
-      {children}
-    </View>
-  );
-}
-
-function PropertyCell({ children }: { children: React.ReactNode; last?: boolean }) {
-  return <View style={{ paddingVertical: 12 }}>{children}</View>;
-}
-
-function CalendarCopy({
-  open,
-  onToggle,
-  onCopy,
-}: {
-  open: boolean;
-  onToggle: () => void;
-  onCopy: (calendarId: string) => void;
-}) {
-  const { colors } = useTheme();
-  // Listing calendars asks for OS permission, so only query once expanded.
-  const calendarsQuery = useDeviceCalendars(open);
-  const calendars = calendarsQuery.data ?? [];
-  return (
-    <View>
-      <Pressable
-        onPress={onToggle}
-        accessibilityRole="button"
-        accessibilityState={{ expanded: open }}
-        android_ripple={{ color: colors.separator }}
-        style={{
-          flexDirection: 'row',
-          alignItems: 'center',
-          gap: 12,
-          minHeight: 56,
-        }}>
-        <MaterialCommunityIcons name="calendar-plus" size={20} color={colors.accent} />
-        <Text className="text-sf-text flex-1 text-base">Add to calendar</Text>
-        <MaterialCommunityIcons
-          name={open ? 'chevron-up' : 'chevron-down'}
-          size={20}
-          color={colors.text3}
-        />
-      </Pressable>
-      {open ? (
-        <View style={{ paddingLeft: 32, paddingBottom: 8 }}>
-          {calendarsQuery.isLoading ? (
-            <Text className="text-sf-text-2 py-2 text-sm">Loading calendars…</Text>
-          ) : null}
-          {calendars.map((calendar) => (
-            <Pressable
-              key={calendar.id}
-              onPress={() => onCopy(calendar.id)}
-              accessibilityRole="button"
-              style={{
-                flexDirection: 'row',
-                alignItems: 'center',
-                gap: 12,
-                minHeight: 44,
-              }}>
-              <View
-                style={{
-                  width: 12,
-                  height: 12,
-                  borderRadius: 6,
-                  backgroundColor: calendar.color ?? colors.gray,
-                }}
-              />
-              <Text className="text-sf-text text-base">{calendar.title}</Text>
-            </Pressable>
-          ))}
-          {!calendarsQuery.isLoading && calendars.length === 0 ? (
-            <Text className="text-sf-text-2 py-2 text-sm">No writable calendars found.</Text>
-          ) : null}
-        </View>
-      ) : null}
-    </View>
-  );
-}
-
-function FocusSection({ taskUid, taskTitle }: { taskUid: string; taskTitle: string }) {
-  const { colors } = useTheme();
-  const phase = usePomodoroStore((s) => s.phase);
-  const activeUid = usePomodoroStore((s) => s.taskUid);
-  const sessions = usePomodoroStore((s) => s.sessions);
-  const isMine = phase !== 'idle' && activeUid === taskUid;
-  const logged = useMemo(() => taskTime(sessions, taskUid), [sessions, taskUid]);
-  const task = { uid: taskUid, title: taskTitle };
-
-  return (
-    <>
-      <Heading title="Focus" />
-      <View className="flex-row items-center justify-between" style={{ minHeight: 56 }}>
-        <View className="flex-1 flex-row items-center gap-3">
-          <MaterialCommunityIcons name="timer-outline" size={20} color={colors.accent} />
-          <Text className="text-sf-text flex-1 text-base">
-            {isMine
-              ? phase === 'stopwatch'
-                ? 'Tracking time'
-                : phase === 'break'
-                  ? 'On a break'
-                  : 'Focusing'
-              : logged.total > 0
-                ? `${formatMinutes(logged.today)} today · ${formatMinutes(logged.total)} total`
-                : 'No time logged yet'}
-          </Text>
-        </View>
-        <View className="flex-row gap-4">
-          {isMine ? (
-            <Pressable accessibilityRole="button" onPress={() => router.push('/pomodoro')} hitSlop={8}>
-              <Text style={{ color: colors.accent, fontSize: 16, fontWeight: '600' }}>Open</Text>
-            </Pressable>
-          ) : (
-            <>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Start a pomodoro on this to-do"
-                onPress={() => {
-                  haptics.impact('medium');
-                  void usePomodoroStore.getState().start(task);
-                  router.push('/pomodoro');
-                }}
-                hitSlop={8}>
-                <Text style={{ color: colors.accent, fontSize: 16, fontWeight: '600' }}>Pomodoro</Text>
-              </Pressable>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Track time on this to-do with a stopwatch"
-                onPress={() => {
-                  haptics.impact('medium');
-                  void usePomodoroStore.getState().startStopwatch(task);
-                  router.push('/pomodoro');
-                }}
-                hitSlop={8}>
-                <Text style={{ color: colors.accent, fontSize: 16, fontWeight: '600' }}>Track</Text>
-              </Pressable>
-            </>
-          )}
-        </View>
-      </View>
     </>
   );
 }

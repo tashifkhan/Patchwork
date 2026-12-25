@@ -1,6 +1,6 @@
 import { ApiError } from '@/api/error';
 import { createGitHubIssue } from '@/api/github';
-import { createJiraIssue, type JiraIssueCreate } from '@/api/jira';
+import type { JiraIssueCreate } from '@/api/jira/issues';
 import { createRemoteTask, dropOutboxFile, sendQueuedAttachment } from '@/features/tasks/repository';
 import type { GitHubIssue, GitHubIssueCreate } from '@/api/types';
 import type { GitHubRepositorySelection } from '@/features/github/types';
@@ -15,6 +15,9 @@ export interface FlushResult {
   /** True when the connection dropped (or never came back) before the queue emptied. */
   offline: boolean;
 }
+
+/** Loaded when an issue is sent: the queue is checked at launch, and Jira's Markdown converter isn't needed there. */
+const jira = () => import('@/api/jira/issues');
 
 let running: Promise<FlushResult> | null = null;
 const uncertainIssue = 'The server may have created this issue. Check the project before discarding this entry or creating another issue.';
@@ -132,7 +135,7 @@ export async function createJiraIssueOrQueue(
 ): Promise<{ id: string; key: string } | null> {
   if (!knownOffline()) {
     try {
-      return await createJiraIssue(credentials, input);
+      return await (await jira()).createJiraIssue(credentials, input);
     } catch (error) {
       if (!ambiguousIssueFailure(error)) throw error;
       await enqueue({ kind: 'jira-issue', accountId: credentials.id, input }, uncertainIssue);
@@ -164,7 +167,7 @@ async function send(entry: OutboxEntry) {
     case 'jira-issue': {
       const credentials = (await getJiraAccounts()).find((account) => account.id === entry.accountId);
       if (!credentials) throw new Error('The Jira account for this issue is no longer connected.');
-      await createJiraIssue(credentials, entry.input);
+      await (await jira()).createJiraIssue(credentials, entry.input);
       return;
     }
   }

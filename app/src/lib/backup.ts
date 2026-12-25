@@ -1,6 +1,7 @@
 import type { Task, TaskCreate, TaskList } from '@/api/types';
 import { listsToMarkdown, parseMarkdownLists, type TextList, type TextTask } from '@/lib/task-text';
 import { flattenTasks } from '@/features/tasks/task-buckets';
+import { randomUuid } from '@/lib/uuid';
 
 /**
  * Backups and moving to-dos between apps. JSON keeps every field Patchwork
@@ -154,12 +155,4 @@ export function assignUids(plan: ImportPlan): Map<string, string> {
   const map = new Map<string, string>();
   for (const list of plan.lists) for (const task of list.tasks) map.set(task.key, randomUuid());
   return map;
-}
-
-function randomUuid() {
-  if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) return crypto.randomUUID();
-  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (char) => {
-    const random = Math.floor(Math.random() * 16);
-    return (char === 'x' ? random : (random & 0x3) | 0x8).toString(16);
-  });
 }
