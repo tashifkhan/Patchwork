@@ -73,14 +73,6 @@ export interface Swatch {
 const INK_LIGHT = '#1C1B1F';
 const INK_DARK = '#F4EFF4';
 
-/** Tonal fills for the smart tiles on Android, close to the reference design. */
-export const SMART_SWATCHES: Record<SmartKey, Swatch> = {
-  today: { light: '#BAC5FF', dark: '#2C3772', inkLight: INK_LIGHT, inkDark: INK_DARK },
-  scheduled: { light: '#FFF07D', dark: '#4A4415', inkLight: INK_LIGHT, inkDark: INK_DARK },
-  all: { light: '#C7EEDD', dark: '#1D4738', inkLight: INK_LIGHT, inkDark: INK_DARK },
-  overdue: { light: '#FFC5EE', dark: '#5A294C', inkLight: INK_LIGHT, inkDark: INK_DARK },
-};
-
 /** Card colours for lists, handed out in order so neighbours never match. */
 export const LIST_SWATCHES: Swatch[] = [
   { light: '#F6D8F6', dark: '#46294A', inkLight: INK_LIGHT, inkDark: INK_DARK },
@@ -94,10 +86,6 @@ export const LIST_SWATCHES: Swatch[] = [
 
 export function listSwatch(index: number): Swatch {
   return LIST_SWATCHES[((index % LIST_SWATCHES.length) + LIST_SWATCHES.length) % LIST_SWATCHES.length];
-}
-
-export function swatchColors(swatch: Swatch, dark: boolean): { fill: string; ink: string } {
-  return dark ? { fill: swatch.dark, ink: swatch.inkDark } : { fill: swatch.light, ink: swatch.inkLight };
 }
 
 /* ── Tones from the theme (Material You) ──────────────────────────────
