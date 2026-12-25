@@ -11,7 +11,7 @@ export interface DayRange {
 }
 
 export const RANGE_HINT =
-  '"overdue", "today", "tomorrow", "this week", "next week", "this month", "next 7 days", "last 7 days", "YYYY-MM-DD" or "YYYY-MM-DD..YYYY-MM-DD"';
+  '"overdue", "today", "tomorrow", "yesterday", "last week", "last month", "last year", "this week", "next week", "this month", "next 7 days", "last 7 days", "YYYY-MM-DD" or "YYYY-MM-DD..YYYY-MM-DD"';
 
 const DAY = 86_400_000;
 
@@ -52,6 +52,14 @@ export function readRange(value: unknown, now: Date = new Date(), mondayFirst = 
       return { from: addDays(today, 1), to: addDays(today, 2), label: 'tomorrow' };
     case 'yesterday':
       return { from: addDays(today, -1), to: today, label: 'yesterday' };
+    case 'last week': {
+      const to = weekStart(now, mondayFirst);
+      return { from: addDays(to, -7), to, label: raw };
+    }
+    case 'last month':
+      return { from: new Date(now.getFullYear(), now.getMonth() - 1, 1), to: new Date(now.getFullYear(), now.getMonth(), 1), label: raw };
+    case 'last year':
+      return { from: new Date(now.getFullYear() - 1, 0, 1), to: new Date(now.getFullYear(), 0, 1), label: raw };
     case 'this week': {
       const start = weekStart(now, mondayFirst);
       return { from: start, to: addDays(start, 7), label: 'this week' };

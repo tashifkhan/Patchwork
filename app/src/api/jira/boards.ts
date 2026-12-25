@@ -93,6 +93,7 @@ export function parseJiraViewKey(key: string | undefined): JiraBoardView | undef
 }
 
 export interface JiraBoardDetail {
+  scope?: JiraIssueScope;
   board: JiraBoard;
   columns: JiraColumn[];
   /** The sprint shown, when the view is a sprint. */
@@ -156,6 +157,8 @@ export interface ApiIssue {
   id: string;
   key: string;
   fields?: {
+    updated?: string;
+    resolutiondate?: string | null;
     summary?: string;
     status?: { id?: string; name?: string; statusCategory?: { key?: string } };
     priority?: { name?: string; iconUrl?: string } | null;
@@ -254,7 +257,7 @@ const ISSUE_KEY = /^[A-Z][A-Z0-9_]+-\d+$/i;
  * trailing `*` so "login cra" finds "login crashes". A query shaped like an issue
  * key also matches that key exactly.
  */
-export function jiraSearchJql(query: string, includeKey = true): string | null {
+function jiraSearchClause(query: string, includeKey: boolean): string | null {
   const clean = query
     .replace(/[+\-&|!(){}[\]^~*?\\/:"']/g, ' ')
     .replace(/\s+/g, ' ')
@@ -263,7 +266,12 @@ export function jiraSearchJql(query: string, includeKey = true): string | null {
   const text = `text ~ "${clean}*"`;
   const key = query.trim().toUpperCase();
   const where = includeKey && ISSUE_KEY.test(key) ? `(key = "${key}" OR ${text})` : text;
-  return `${where} ORDER BY updated DESC`;
+  return where;
+}
+
+export function jiraSearchJql(query: string, includeKey = true): string | null {
+  const where = jiraSearchClause(query, includeKey);
+  return where ? `${where} ORDER BY updated DESC` : null;
 }
 
 /**
@@ -296,6 +304,37 @@ export async function searchJiraIssues(
     if (error instanceof JiraError && error.status === 400 && plain && plain !== jql) return run(plain);
     throw error;
   }
+}
+
+/** Keep the board filter and account scope, without the live view's sprint or age limit. */
+export async function fetchJiraHistory(
+  creds: JiraCredentials, boardId: number, scope: JiraIssueScope,
+  options: { offset: number; query?: string; from?: string; until?: string; includeOpen: boolean }
+) {
+  const text = options.query && jiraSearchClause(options.query, false);
+  const date = options.includeOpen ? 'updated' : 'resolved';
+  const clauses = [SCOPE_JQL[scope], !options.includeOpen && 'statusCategory = Done', text];
+  for (const [op, value] of [['>=', options.from], ['<', options.until]]) {
+    if (!value) continue;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) throw new Error('Invalid date.');
+    clauses.push(`${date} ${op} "${value}"`);
+  }
+  const jql = `${clauses.filter(Boolean).join(' AND ')} ORDER BY updated DESC, key DESC`.trim();
+  const data = await new JiraClient(creds).request<{ issues: ApiIssue[]; total?: number }>(
+    'GET', `/rest/agile/1.0/board/${boardId}/issue?jql=${encodeURIComponent(jql)}&fields=summary,status,sprint,closedSprints,resolutiondate,updated&startAt=${options.offset}&maxResults=30`
+  );
+  return {
+    total: data.total,
+    issues: data.issues.map((raw) => ({ ...toIssue(raw), resolved: raw.fields?.resolutiondate, updated: raw.fields?.updated })),
+  };
+}
+
+export async function fetchJiraChanges(creds: JiraCredentials, key: string, offset: number) {
+  if (!ISSUE_KEY.test(key)) throw new Error('Give a Jira issue key.');
+  return new JiraClient(creds).request<{
+    total: number;
+    values: { created: string; author?: { displayName?: string }; items: { field: string; fromString?: string; toString?: string }[] }[];
+  }>('GET', `/rest/api/3/issue/${key}/changelog?startAt=${offset}&maxResults=20`);
 }
 
 /** The JQL a board loads with. Kanban boards drop work finished over two weeks ago. */
@@ -349,6 +388,7 @@ export async function fetchJiraBoardDetail(
 
   return {
     board,
+    scope,
     sprint,
     view,
     sprints,

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'bun:test';
 
 import type { DeckBoardDetail } from '@/api/types';
-import { buildAssistantPrompt } from '@/features/assistant/engine';
+import { buildAssistantPrompt, runAssistantLoop } from '@/features/assistant/engine';
 
 import { deckDomain, type DeckEnv } from './domain';
 import { deckAssistantContext, describeDeckAction, parseDeckActions, readDue } from './plan';
@@ -75,4 +75,45 @@ describe('Deck assistant', () => {
     expect(new Date(readDue('2026-12-24')!).getHours()).toBe(23);
     expect(describeDeckAction({ type: 'delete_card', refs: ['C101'] }, context)).toMatchObject({ danger: true, title: 'Delete "Write landing copy"' });
   });
+});
+
+it('looks up archived work before answering "historically ?" in the same chat', async () => {
+  const calls: number[] = [];
+  const result = await runAssistantLoop<DeckEnv>({
+    domain: deckDomain,
+    env: {
+      ...env,
+      history: async (boardId) => {
+        calls.push(boardId);
+        return { archived: [{ title: 'Done', cards: [{ id: 102, title: 'Old idea' }] }], deleted: null };
+      },
+    },
+    request: { text: 'historically ?' },
+    timeContext: 'now',
+    attached: [],
+    current: [],
+    history: [{ request: 'What is this board about?', reply: 'Mostly signup.' }],
+    generate: async (prompt) => {
+      expect(prompt).toContain('What is this board about?');
+      expect(prompt).toContain('archived | Old idea');
+      expect(prompt).toContain('Trash: unavailable');
+      return JSON.stringify({ reply: 'Old idea was archived.' });
+    },
+  });
+  expect(calls).toEqual([3]);
+  expect(result.lookups[0].call.tool).toBe('history');
+  expect(parseDeckActions([{ type: 'delete_card', refs: ['C102'] }], context).actions).toEqual([]);
+});
+
+it('keeps deleted cards searchable when the archive fails and rejects unrelated activity refs', async () => {
+  const source: DeckEnv = {
+    ...env,
+    history: async () => ({ archived: null, deleted: [{ title: 'Old experiment' }, { title: 'Pricing' }] }),
+    activity: async () => { throw new Error('Unexpected activity request'); },
+  };
+  const result = await tool('history').run({ query: 'pricing' }, source);
+  expect(result).toContain('Archive: unavailable');
+  expect(result).toContain('deleted | Pricing');
+  expect(result).not.toContain('experiment');
+  expect(await tool('deck_activity').run({ ref: 'C900' }, source)).toContain('Unknown card');
 });

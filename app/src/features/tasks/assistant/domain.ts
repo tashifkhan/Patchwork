@@ -1,3 +1,5 @@
+import type { GitHubIssuesResult } from '@/features/github/types';
+import type { BinEntry } from '@/lib/recycle-bin';
 import type { DeviceEvent } from '@/lib/device-events';
 import type { Task } from '@/features/tasks/model';
 import { describeRrule } from '@/lib/recurrence';
@@ -14,6 +16,8 @@ export interface TodoEnv {
   events: ((from: Date, to: Date) => Promise<DeviceEvent[]>) | null;
   mondayFirst: boolean;
   now?: Date;
+  deleted?: () => Promise<BinEntry[]>;
+  githubHistory?: (state: 'closed' | 'all') => Promise<GitHubIssuesResult>;
 }
 
 const ROWS = 25;
@@ -37,7 +41,7 @@ export function taskRow(task: Task, env: TodoEnv): (string | undefined | false)[
     task.pinned && 'pinned',
     parent && `under ${parent}`,
     task.children.length ? `${task.children.filter((child) => child.completed).length}/${task.children.length} checklist` : undefined,
-    task.completed && 'done',
+    task.completed && (task.completed_at ? `done ${stamp(task.completed_at)}` : 'done'),
   ];
 }
 
@@ -46,7 +50,7 @@ function pick(env: TodoEnv, filter: (task: Task) => boolean, args: Record<string
   return rows(found.map((task) => taskRow(task, env)), found.length, arg.number(args, 'limit', fallback, 60));
 }
 
-function listFilter(args: Record<string, unknown>, env: TodoEnv): ((task: Task) => boolean) | string {
+function listFilter(args: Record<string, unknown>, env: TodoEnv): ((task: Pick<Task, 'list_id'>) => boolean) | string {
   const wanted = arg.text(args, 'list');
   if (!wanted) return () => true;
   const lower = wanted.toLowerCase();
@@ -57,6 +61,35 @@ function listFilter(args: Record<string, unknown>, env: TodoEnv): ((task: Task) 
 
 function due(task: Task) {
   return task.due_at ? new Date(task.due_at.length === 10 ? `${task.due_at}T23:59:00` : task.due_at) : null;
+}
+
+async function taskHistory(args: Record<string, unknown>, env: TodoEnv, includeDeleted = true) {
+  const inList = listFilter(args, env);
+  if (typeof inList === 'string') return inList;
+  const rangeText = arg.text(args, 'range');
+  const range = readRange(rangeText, env.now, env.mondayFirst);
+  if (rangeText && !range) return `Unknown range. Use ${RANGE_HINT}.`;
+  const query = words(arg.text(args, 'query') ?? '');
+  const records = env.context.tasks.filter((task) => task.completed && inList(task)).map((task) => ({
+    when: task.completed_at ?? task.updated_at,
+    text: `${task.title} ${task.markdown} ${task.tags.join(' ')}`,
+    cells: [...taskRow(task, env), !task.completed_at && (task.updated_at ? `completion unknown, edited ${stamp(task.updated_at)}` : 'completion date unknown')],
+  }));
+  if (includeDeleted && env.deleted) {
+    for (const entry of await env.deleted()) {
+      const list = env.context.lists.find((item) => item.id === entry.task.list_id);
+      if (!list || !inList(entry.task)) continue;
+      records.push({
+        when: entry.deletedAt, text: entry.task.title,
+        cells: [entry.task.title, list.name, `deleted ${stamp(entry.deletedAt)}`],
+      });
+    }
+  }
+  const found = records.filter(({ when, text }) => (!range || (when && inRange(new Date(when), range))) && score(text, query))
+    .sort((a, b) => (Date.parse(b.when ?? '') || 0) - (Date.parse(a.when ?? '') || 0));
+  const offset = arg.number(args, 'offset', 0, found.length);
+  const limit = arg.number(args, 'limit', 40, 60);
+  return `${found.length} matches, offset ${offset}.\n` + rows(found.slice(offset, offset + limit).map((item) => item.cells), found.length - offset, limit);
 }
 
 const tools: LookupTool<TodoEnv>[] = [
@@ -129,13 +162,17 @@ const tools: LookupTool<TodoEnv>[] = [
     },
   },
   {
+    name: 'history',
+    args: `list?: string, query?: string, range?: ${RANGE_HINT}, offset?: number, limit?: number`,
+    about: 'Completed to-dos and retained recycle bin entries in current lists. All dates by default. For GitHub history use github_issues with state closed.',
+    run: taskHistory,
+  },
+  {
     name: 'recently_done',
     args: `range?: ${RANGE_HINT}`,
-    about: 'to-dos ticked off in the range (default the last 7 days), newest first.',
+    about: 'Completed to-dos, newest first. Last 7 days by default. Missing completion dates use labeled last edits.',
     run(args, env) {
-      const range = readRange(arg.text(args, 'range') ?? 'last 7 days', env.now, env.mondayFirst);
-      if (!range) return `Unknown range. Use ${RANGE_HINT}.`;
-      return pick(env, (task) => task.completed && !!task.updated_at && inRange(new Date(task.updated_at), range), args, 40);
+      return taskHistory({ ...args, range: arg.text(args, 'range') ?? 'last 7 days' }, env, false);
     },
   },
   {
@@ -229,25 +266,27 @@ const tools: LookupTool<TodoEnv>[] = [
   {
     name: 'github_issues',
     args: 'query?: string, repo?: string, state?: "open" | "closed" | "all"',
-    about: 'GitHub issues the app has loaded, best match first. Refs look like owner/repo#12.',
-    run(args, env) {
-      if (!env.context.github.length) return 'GitHub isn\'t connected, or no issues are loaded.';
+    about: 'GitHub issues. Use closed or all to fetch history from selected repositories beyond the live view. Historical results are read only.',
+    async run(args, env) {
       const query = words(arg.text(args, 'query') ?? '');
       const repo = arg.text(args, 'repo')?.toLowerCase();
       const state = arg.text(args, 'state') ?? 'open';
-      const found = env.context.github
+      const history = state === 'closed' || state === 'all' ? await env.githubHistory?.(state) : undefined;
+      if (!history && !env.context.github.length) return 'No GitHub issues loaded.';
+      const found = (history?.issues ?? env.context.github)
         .filter((issue) => (state === 'all' || issue.state === state) && (!repo || issue.repo.toLowerCase().includes(repo)))
         .map((issue) => ({ issue, score: score(`${issue.title} ${issue.labels.map((label) => label.name).join(' ')}`, query) }))
         .filter((entry) => entry.score > 0)
         .sort((a, b) => b.score - a.score);
-      return rows(
+      const note = history?.warnings.length ? 'Partial GitHub history. Some issues could not be loaded.\n' : '';
+      return note + rows(
         found.map(({ issue }) => [
           githubRef(issue),
           issue.title,
           issue.state,
           issue.labels.length ? issue.labels.map((label) => label.name).join(', ') : undefined,
           issue.assignees.length ? `@${issue.assignees.map((user) => user.login).join(' @')}` : undefined,
-          `updated ${stamp(issue.updated_at)}`,
+          issue.closed_at ? `closed ${stamp(issue.closed_at)}` : `updated ${stamp(issue.updated_at)}`,
         ]),
         found.length,
         arg.number(args, 'limit', ROWS, 60)
@@ -311,7 +350,7 @@ function map(env: TodoEnv): string {
   lines.push(
     context.github.length
       ? `GitHub: ${context.github.filter((issue) => issue.state === 'open').length} open issues loaded from ${[...new Set(context.github.map((issue) => issue.repo))].join(', ')}.`
-      : 'GitHub: not connected.'
+      : env.githubHistory ? 'GitHub: selected repositories available for history.' : 'GitHub: no issues loaded.'
   );
   return lines.join('\n');
 }
@@ -320,6 +359,12 @@ export const todoDomain: AssistantDomain<TodoEnv> = {
   role: 'the to-do assistant in Patchwork, a mobile to-do app. You can see and change to-dos and lists, read the phone\'s calendars, and read or close GitHub issues',
   map,
   tools,
+  historyLookup(previous) {
+    const topic = previous?.request ?? '';
+    if (/\bgithub\b|\bissues?\b|\S+\/\S+#\d+/i.test(topic)) return { tool: 'github_issues', args: { state: 'closed' } };
+    if (/\b(calendar|events?|meetings?)\b/i.test(topic)) return null;
+    return { tool: 'history', args: {} };
+  },
   actions: `    {"type": "create_task", "title": "string", "notes": "markdown or null", "list": "a list name or null", "due": "YYYY-MM-DD, YYYY-MM-DDTHH:mm (local) or null", "start": "YYYY-MM-DDTHH:mm for a time block, with due as its end, or null", "reminder": "YYYY-MM-DDTHH:mm or null", "priority": "high|medium|low or null", "tags": ["string"], "subtasks": ["checklist item"], "parent": "a to-do ref or null", "repeat": "daily|weekly|monthly|yearly|weekdays|every N days|null"},
     {"type": "update_task", "ref": "T1", "title": "string or null", "notes": "markdown or null", "due": "date, datetime, \\"none\\" to clear, or null", "start": "datetime, \\"none\\" or null", "reminder": "datetime, \\"none\\" or null", "priority": "high|medium|low|none or null", "addTags": ["string"], "removeTags": ["string"], "pinned": "true, false or null", "repeat": "as above, \\"none\\" to stop, or null"},
     {"type": "set_done", "refs": ["T1"], "done": true},
