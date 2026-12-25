@@ -2,7 +2,7 @@
 
 All notable changes to Patchwork. Versions follow semver, and each section is the source for that tag's GitHub release body.
 
-## [Unreleased]
+## [1.20.0] - 2026-12-26
 
 ### Added
 
