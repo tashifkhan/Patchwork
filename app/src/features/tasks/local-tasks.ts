@@ -2,6 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import type { Task, TaskCreate, TaskList, TaskUpdate } from '@/api/types';
 import { addToRecycleBin, MAX_RECYCLE_BIN_ENTRIES, type BinEntry } from '@/lib/recycle-bin';
+import { randomUuid } from '@/lib/uuid';
 import { buildTaskTree } from './model';
 import { flattenTasks } from './task-buckets';
 import { normalizeTags } from './tags';
@@ -261,18 +262,59 @@ export async function trashLocalTask(taskId: string) {
 
 // ── Last-known server data, for offline use ────────────────────────────
 
-// One key per account and kind keeps each value small: Android's
-// AsyncStorage can't read back a single row much over 2 MB.
+// One row per list keeps each value small: Android's AsyncStorage can't read
+// back a single row much over 2 MB. The account's own row names the lists.
+// Before 1.20.1 that row held every to-do in one array, and still reads.
 const cacheKey = (kind: 'lists' | 'tasks', accountId: string) => `${CACHE_KEY}.${kind}.${accountId}`;
 
 export async function cacheRemoteLists(accountId: string, lists: TaskList[]) {
   await AsyncStorage.setItem(cacheKey('lists', accountId), JSON.stringify(lists));
 }
 
-/** Flat tasks, so pending offline subtasks can still attach to cached parents. */
-export async function cacheRemoteTasks(accountId: string, tasks: Task[]) {
-  const flat = flatten(tasks).map((task) => ({ ...task, children: [] }));
-  await AsyncStorage.setItem(cacheKey('tasks', accountId), JSON.stringify(flat));
+const listRowKey = (accountId: string, listId: string) => `${cacheKey('tasks', accountId)}.${listId}`;
+
+/** What each row was last written from. A list that didn't change keeps the same to-do objects. */
+const written = new Map<string, Task[]>();
+/** The lists named in each account's row, as last written. */
+const writtenLists = new Map<string, string>();
+let caching: Promise<unknown> = Promise.resolve();
+
+/** Flat tasks, so pending offline subtasks can still attach to cached parents. Writes only the lists that changed. */
+export function cacheRemoteTasks(accountId: string, tasks: Task[]): Promise<void> {
+  const run = caching.then(() => writeRemoteTasks(accountId, flattenTasks(tasks)));
+  caching = run.catch(() => {});
+  return run;
+}
+
+async function writeRemoteTasks(accountId: string, tasks: Task[]) {
+  const byList = new Map<string, Task[]>();
+  for (const task of tasks) {
+    const group = byList.get(task.list_id);
+    if (group) group.push(task);
+    else byList.set(task.list_id, [task]);
+  }
+  for (const [listId, group] of byList) {
+    const key = listRowKey(accountId, listId);
+    const before = written.get(key);
+    if (before?.length === group.length && before.every((task, index) => task === group[index])) continue;
+    await AsyncStorage.setItem(key, JSON.stringify(group.map((task) => ({ ...task, children: [] }))));
+    written.set(key, group);
+  }
+  // The account's row goes last, so it never names a list that isn't stored yet.
+  const index = JSON.stringify({ lists: [...byList.keys()] });
+  if (writtenLists.get(accountId) === index) return;
+  const gone = (await cachedListIds(accountId)).filter((listId) => !byList.has(listId));
+  await AsyncStorage.setItem(cacheKey('tasks', accountId), index);
+  writtenLists.set(accountId, index);
+  for (const listId of gone) {
+    written.delete(listRowKey(accountId, listId));
+    await AsyncStorage.removeItem(listRowKey(accountId, listId));
+  }
+}
+
+async function cachedListIds(accountId: string): Promise<string[]> {
+  const index = await readJson<{ lists?: string[] }>(cacheKey('tasks', accountId), {});
+  return Array.isArray(index.lists) ? index.lists : [];
 }
 
 export async function cachedRemoteLists(accountId: string): Promise<TaskList[] | null> {
@@ -280,7 +322,13 @@ export async function cachedRemoteLists(accountId: string): Promise<TaskList[] |
 }
 
 export async function cachedRemoteTasks(accountId: string): Promise<Task[] | null> {
-  return readArray<Task>(cacheKey('tasks', accountId));
+  const whole = await readArray<Task>(cacheKey('tasks', accountId));
+  if (whole) return whole;
+  if (!(await AsyncStorage.getItem(cacheKey('tasks', accountId)).catch(() => null))) return null;
+  const rows = await Promise.all(
+    (await cachedListIds(accountId)).map((listId) => readArray<Task>(listRowKey(accountId, listId)))
+  );
+  return rows.flatMap((row) => row ?? []);
 }
 
 /** Any list we know about, cached or local, for labelling an offline save. */
@@ -300,10 +348,6 @@ async function readArray<T>(key: string): Promise<T[] | null> {
   }
 }
 
-function flatten(tasks: Task[]): Task[] {
-  return tasks.flatMap((task) => [task, ...flatten(task.children ?? [])]);
-}
-
 function listSlug(listId: string) {
   return listId.slice(LOCAL_ACCOUNT_ID.length + 1);
 }
@@ -311,12 +355,4 @@ function listSlug(listId: string) {
 function slugify(value: string) {
   const slug = value.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
   return slug || `list-${Date.now().toString(36)}`;
-}
-
-function randomUuid() {
-  if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) return crypto.randomUUID();
-  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (char) => {
-    const random = Math.floor(Math.random() * 16);
-    return (char === 'x' ? random : (random & 0x3) | 0x8).toString(16);
-  });
 }

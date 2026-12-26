@@ -26,6 +26,8 @@ interface DraggableColumnProps<T> {
    * hold, so a row's own onLongPress never fires; this stands in for it.
    */
   onHold?: (item: T) => void;
+  /** Draw only the first rows for now. Reordering still works on all of `data`. */
+  limit?: number;
 }
 
 // Reorderable vertical list for variable-height rows. A long-press lifts the
@@ -38,6 +40,7 @@ interface DraggableColumnProps<T> {
 // so short taps still open detail screens on Android.
 export function DraggableColumn<T>({
   data,
+  limit,
   keyExtractor,
   renderItem,
   onReorder,
@@ -110,7 +113,7 @@ export function DraggableColumn<T>({
 
   return (
     <View>
-      {data.map((item, index) => (
+      {data.slice(0, limit).map((item, index) => (
         <Row
           key={keyExtractor(item)}
           index={index}

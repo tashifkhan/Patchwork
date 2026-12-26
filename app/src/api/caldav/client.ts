@@ -3,9 +3,20 @@ import type { Task, TaskList, TaskListCreate } from '@/api/types';
 import { base64Encode } from '@/lib/base64';
 import type { CalDavAccount } from '@/lib/credentials-types';
 import { assertUrlSameOrigin, originOf } from '@/lib/secure-url';
-import { CALDAV_NS, DAV_NS, parseCalendarList, parseTaskReport, readDavPrincipal, readDavHome } from './multistatus';
+import { decodeXml, escapeXml } from '@/lib/xml-text';
+import {
+  dropListing,
+  knownListFor,
+  rememberLists,
+  rememberTag,
+  rememberTasks,
+  shareListing,
+  unchangedTasks,
+} from './list-memory';
+import { CALDAV_NS, CALENDAR_SERVER_NS, DAV_NS, parseCalendarList, parseTaskReport, readDavPrincipal, readDavHome } from './multistatus';
 
 const REQUEST_TIMEOUT_MS = 30_000;
+const READS = new Set(['GET', 'HEAD', 'PROPFIND', 'REPORT']);
 
 export class CalDavClient {
   readonly account: CalDavAccount;
@@ -13,6 +24,8 @@ export class CalDavClient {
   private calendarHome: string | null;
   private username: string;
   private authHeader: string;
+  /** Which account's lists to remember. A new password starts over. */
+  private memoryKey: string;
 
   constructor(account: CalDavAccount) {
     this.account = account;
@@ -26,6 +39,7 @@ export class CalDavClient {
         : inputUrl;
     this.username = account.username;
     this.authHeader = `Basic ${base64Encode(`${account.username}:${account.appPassword}`)}`;
+    this.memoryKey = JSON.stringify([account.id, this.baseUrl, this.calendarHome, this.authHeader]);
   }
 
   /** Origin (scheme://host[:port]) of this account, for routing tasks back to it. */
@@ -54,6 +68,16 @@ export class CalDavClient {
   }
 
   async request(method: string, url: string, options: RequestInit = {}, timeoutMs = REQUEST_TIMEOUT_MS) {
+    if (READS.has(method)) return this.send(method, url, options, timeoutMs);
+    dropListing(this.memoryKey);
+    try {
+      return await this.send(method, url, options, timeoutMs);
+    } finally {
+      dropListing(this.memoryKey);
+    }
+  }
+
+  private async send(method: string, url: string, options: RequestInit, timeoutMs: number) {
     let safeUrl = url;
     try {
       safeUrl = assertUrlSameOrigin(url, this.origin);
@@ -100,10 +124,14 @@ export class CalDavClient {
     return response;
   }
 
-  async listTaskCalendars(): Promise<TaskList[]> {
+  listTaskCalendars(): Promise<TaskList[]> {
+    return shareListing(this.memoryKey, () => this.fetchTaskCalendars());
+  }
+
+  private async fetchTaskCalendars(): Promise<TaskList[]> {
     const response = await this.request('PROPFIND', this.calendarHomeUrl(), {
       body: `
-        <d:propfind xmlns:d="${DAV_NS}" xmlns:cal="${CALDAV_NS}" xmlns:cs="http://calendarserver.org/ns/">
+        <d:propfind xmlns:d="${DAV_NS}" xmlns:cal="${CALDAV_NS}" xmlns:cs="${CALENDAR_SERVER_NS}">
           <d:prop>
             <d:displayname />
             <d:resourcetype />
@@ -114,16 +142,22 @@ export class CalDavClient {
       `.trim(),
       headers: { Depth: '1', 'Content-Type': 'application/xml; charset=utf-8' },
     });
-    return parseCalendarList(await response.text())
+    const lists = parseCalendarList(await response.text())
       .filter((list) => !list.is_deck && (!list.supported_components?.length || list.supported_components.includes('VTODO')))
-      .map((list) => ({
-        ...list,
-        // Namespace the id by account so lists never collide across servers.
-        id: `${this.account.id}:${list.id}`,
-        href: this.absoluteUrl(list.href),
-        account_id: this.account.id,
-        account_name: this.account.displayName,
-      }));
+      .map(({ tag, ...list }) => {
+        const found: TaskList = {
+          ...list,
+          // Namespace the id by account so lists never collide across servers.
+          id: `${this.account.id}:${list.id}`,
+          href: this.absoluteUrl(list.href),
+          account_id: this.account.id,
+          account_name: this.account.displayName,
+        };
+        rememberTag(found, tag);
+        return found;
+      });
+    rememberLists(this.memoryKey, lists);
+    return lists;
   }
 
   async createTaskCalendar(payload: TaskListCreate): Promise<TaskList> {
@@ -179,7 +213,10 @@ export class CalDavClient {
     await this.request('DELETE', this.absoluteUrl(collectionHref(list.href)));
   }
 
+  /** A list's to-dos. Skips the download when its tag hasn't moved since the last one. */
   async listCalendarTasks(calendar: TaskList): Promise<Task[]> {
+    const unchanged = unchangedTasks(this.memoryKey, calendar);
+    if (unchanged) return unchanged;
     const response = await this.request('REPORT', this.absoluteUrl(calendar.href), {
       body: `
         <cal:calendar-query xmlns:d="${DAV_NS}" xmlns:cal="${CALDAV_NS}">
@@ -196,7 +233,9 @@ export class CalDavClient {
       `.trim(),
       headers: { Depth: '1', 'Content-Type': 'application/xml; charset=utf-8' },
     });
-    return parseTaskReport(await response.text(), calendar, (href) => this.absoluteUrl(href));
+    const tasks = parseTaskReport(await response.text(), calendar, (href) => this.absoluteUrl(href));
+    rememberTasks(this.memoryKey, calendar, tasks);
+    return tasks;
   }
 
   /** `.../remote.php/dav/`, keeping any subpath the server is installed under. */
@@ -216,6 +255,8 @@ export class CalDavClient {
   }
 
   async fetchTaskByHref(href: string): Promise<{ calendarData: string; list: TaskList; etag: string | null }> {
+    const known = knownListFor(this.memoryKey, href);
+    if (known) return this.fetchTaskInList(href, known);
     const lists = await this.listTaskCalendars();
     const list = lists.find((item) => href.startsWith(item.href) || href.startsWith(this.absoluteUrl(item.href)));
     if (!list) {
@@ -262,24 +303,6 @@ function collectionHref(href: string) {
 function slugify(value: string) {
   const slug = value.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
   return slug || `tasks-${Date.now()}`;
-}
-
-function escapeXml(value: string) {
-  return value
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&apos;');
-}
-
-function decodeXml(value: string) {
-  return value
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&quot;/g, '"')
-    .replace(/&apos;/g, "'")
-    .replace(/&amp;/g, '&');
 }
 
 function davErrorMessage(value: string) {

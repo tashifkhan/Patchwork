@@ -1,4 +1,4 @@
-import { sprintTiming, type JiraBoardView, type JiraSprint } from '@/api/jira';
+import { sprintTiming, type JiraBoardView, type JiraSprint } from '@/api/jira/boards';
 import type { BoardColumnItem, BoardSummary } from '@/features/boards/model';
 import { initials, parseBoardRef, parseJiraBoardId } from '@/features/boards/model';
 
@@ -123,13 +123,4 @@ export function buildBoardsProps(inputs: BoardSnapshotInputs): BoardsProps {
     totalCards: inputs.columns.reduce((sum, column) => sum + column.cards.length, 0),
     columns,
   };
-}
-
-/**
- * Drops null fields. iOS stores widget props in UserDefaults, which rejects NSNull,
- * so a snapshot with a null anywhere makes `updateSnapshot` throw. The layouts read
- * a missing field the same as null.
- */
-export function withoutNulls<T>(props: T): T {
-  return JSON.parse(JSON.stringify(props, (_key, value) => (value === null ? undefined : value))) as T;
 }

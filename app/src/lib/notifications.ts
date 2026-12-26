@@ -4,6 +4,7 @@ import { Platform } from 'react-native';
 
 import { taskKey, taskLink, taskRef, type Task, type TaskRef } from '@/features/tasks/model';
 import { useSettingsStore } from '@/stores/settings-store';
+import { flattenTasks } from '@/features/tasks/task-buckets';
 
 import { parseDate } from './format';
 import { reminderBody, reminderTimes } from './reminder-offsets';
@@ -354,10 +355,6 @@ async function readStoredReminder(key: string): Promise<StoredReminder | null> {
     await AsyncStorage.removeItem(key);
     return null;
   }
-}
-
-function flattenTasks(tasks: Task[]): Task[] {
-  return tasks.flatMap((task) => [task, ...flattenTasks(task.children)]);
 }
 
 /** Reads both shapes: `{ notificationIds }` now, `{ notificationId }` from before multiple reminders. */

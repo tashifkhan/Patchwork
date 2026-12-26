@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import { create } from 'zustand';
 
-import { JiraError, validateJiraCredentials } from '@/api/jira';
+import { JiraError, validateJiraCredentials } from '@/api/jira/client';
 import type { JiraCredentials } from '@/lib/credentials-types';
 import {
   clearJiraCredentials,
