@@ -1,0 +1,9 @@
+{
+  "platforms": ["apple", "android"],
+  "apple": {
+    "modules": ["PatchworkAgentModule"]
+  },
+  "android": {
+    "modules": ["expo.modules.patchworkagent.PatchworkAgentModule"]
+  }
+}

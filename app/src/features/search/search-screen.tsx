@@ -4,7 +4,7 @@ import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } f
 import { Platform, Pressable, SectionList, type TextInput as RNTextInput } from 'react-native';
 import type { SearchBarCommands } from 'react-native-screens';
 
-import { MaterialCommunityIcons } from '@expo/vector-icons';
+import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import type { FuseResultMatch } from 'fuse.js';
 
 import { useSafeAreaInsets } from 'react-native-safe-area-context';

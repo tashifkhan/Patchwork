@@ -1,4 +1,4 @@
-import { MaterialCommunityIcons } from '@expo/vector-icons';
+import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { useEffect } from 'react';
 import { Platform, Pressable } from 'react-native';
 import Animated, { ReduceMotion, withSpring } from 'react-native-reanimated';

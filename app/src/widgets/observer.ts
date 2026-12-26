@@ -5,11 +5,14 @@ import { queryClient, queryKeys } from '@/lib/query-client';
 import { useSettingsStore } from '@/stores/settings-store';
 
 import { usePomodoroStore } from '@/stores/pomodoro-store';
+import { useUiStore } from '@/stores/ui-store';
 
 import { pushBoardsWidget } from './boards-snapshot';
 import { pushFocusWidget } from './focus-snapshot';
 import { pushAllWidgets } from './snapshot';
 
+/** Query keys the widgets draw from, by their first part. */
+const WIDGET_DATA = new Set(['tasks', 'task-lists', 'deck', 'jira']);
 let unsubscribe: (() => void) | null = null;
 let debounce: ReturnType<typeof setTimeout> | null = null;
 
@@ -34,7 +37,16 @@ export function startWidgetObserver(): () => void {
   if (Platform.OS !== 'ios' && Platform.OS !== 'android') return () => {};
   if (unsubscribe) return unsubscribe;
 
-  const stopCache = queryClient.getQueryCache().subscribe(schedulePush);
+  // Only new data, or data that went away with an account. The cache also reports every
+  // re-render of a hook that uses it, and on Android a push is seven blocking disk writes.
+  const stopCache = queryClient.getQueryCache().subscribe((event) => {
+    const changed = event.type === 'removed' || (event.type === 'updated' && event.action.type === 'success');
+    if (changed && WIDGET_DATA.has(String(event.query.queryKey[0]))) schedulePush();
+  });
+  // The List widget shows the list opened last.
+  const stopList = useUiStore.subscribe((state, previous) => {
+    if (state.selectedListId !== previous.selectedListId) schedulePush();
+  });
   const stopSettings = useSettingsStore.subscribe((state, previous) => {
     if (state.recentBoards[0] !== previous.recentBoards[0] || state.hydrated !== previous.hydrated) {
       schedulePush();
@@ -58,6 +70,7 @@ export function startWidgetObserver(): () => void {
   unsubscribe = () => {
     stopCache();
     stopSettings();
+    stopList();
     stopTimer();
     if (debounce) clearTimeout(debounce);
     debounce = null;

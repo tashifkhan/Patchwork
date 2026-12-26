@@ -63,10 +63,10 @@ async function syncTaskReminder(params: {
   title: string;
   reminderAt: string | null;
   dueAt?: string | null;
-}): Promise<string | null> {
+}, records: ReminderRecords): Promise<string | null> {
   const Notifications = await getNotifications();
   const key = reminderStorageKey(params.ref);
-  const stored = await readStoredReminder(key);
+  const stored = records.get(key);
   const { notificationsEnabled, defaultReminderOffsets } = useSettingsStore.getState();
   // The task's own reminder wins; otherwise one per default before the due time.
   const times = reminderTimes({
@@ -77,7 +77,7 @@ async function syncTaskReminder(params: {
 
   if (!Notifications || !notificationsEnabled || times.length === 0) {
     if (stored) await cancelReminders(stored.notificationIds);
-    await AsyncStorage.removeItem(key);
+    if (records.has(key)) await AsyncStorage.removeItem(key);
     return null;
   }
 
@@ -124,6 +124,20 @@ export async function scheduleOneOffNotification(params: {
     content: { title: params.title, body: params.body, data: { href: '/pomodoro' } },
     trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: params.date },
   }).catch(() => null);
+}
+
+/**
+ * A notification right away, for something that finished while the app was in
+ * the background. Never asks for permission: nobody is there to answer.
+ */
+export async function notifyNow(content: { title: string; body: string; href: string }): Promise<void> {
+  const Notifications = await getNotifications();
+  if (!Notifications || !useSettingsStore.getState().notificationsEnabled) return;
+  if (!(await Notifications.getPermissionsAsync()).granted) return;
+  await Notifications.scheduleNotificationAsync({
+    content: { title: content.title, body: content.body, data: { href: content.href } },
+    trigger: null,
+  }).catch(() => {});
 }
 
 const DAILY_KEY_PREFIX = 'patchwork.daily.';
@@ -243,16 +257,21 @@ async function syncTaskRemindersNow(tasks: Task[], complete: boolean): Promise<v
   const storedKeys = complete
     ? allKeys.filter((key) => !legacyKeys.has(key))
     : [];
+  // One read for all of them. Most to-dos have no reminder, and asking storage about each
+  // cost about a thousand calls for 500 to-dos every time the list changed.
+  const records = await readReminders(allKeys);
   await Promise.allSettled([
     ...flat.map((task) =>
       task.completed
-        ? cancelTaskReminder(taskRef(task))
+        ? records.has(reminderStorageKey(taskRef(task)))
+          ? cancelTaskReminder(taskRef(task))
+          : undefined
         : syncTaskReminder({
             ref: taskRef(task),
             title: task.title,
             reminderAt: task.reminder_at,
             dueAt: task.due_at,
-          })
+          }, records)
     ),
     ...storedKeys
       .filter((key) => !activeKeys.has(key))
@@ -266,20 +285,36 @@ async function sweepUntrackedTaskReminders() {
   const Notifications = await getNotifications();
   if (!Notifications) return;
   const scheduled = await Notifications.getAllScheduledNotificationsAsync().catch(() => []);
-  const tracked = new Map<string, Set<string>>();
+  const ours: { id: string; key: string }[] = [];
   for (const request of scheduled) {
     const data = request.content.data;
     const uid = data?.taskUid;
     if (typeof uid !== 'string' || !uid) continue;
     const account = typeof data?.taskAccount === 'string' ? data.taskAccount : undefined;
     const list = typeof data?.taskList === 'string' ? data.taskList : undefined;
-    const key = reminderStorageKey({ uid, account, list });
-    if (!tracked.has(key)) {
-      const stored = await readStoredReminder(key);
-      tracked.set(key, new Set(stored?.notificationIds ?? []));
-    }
-    if (!tracked.get(key)!.has(request.identifier)) await cancelReminder(request.identifier).catch(() => {});
+    ours.push({ id: request.identifier, key: reminderStorageKey({ uid, account, list }) });
   }
+  const tracked = await readReminders([...new Set(ours.map(({ key }) => key))]);
+  for (const { id, key } of ours) {
+    if (!tracked.get(key)?.notificationIds.includes(id)) await cancelReminder(id).catch(() => {});
+  }
+}
+
+/** Stored reminders by key. A key with nothing usable under it maps to null, so it still gets cleaned up. */
+type ReminderRecords = Map<string, StoredReminder | null>;
+
+async function readReminders(keys: string[]): Promise<ReminderRecords> {
+  if (!keys.length) return new Map();
+  const records: ReminderRecords = new Map();
+  for (const [key, value] of await AsyncStorage.multiGet(keys)) {
+    if (!value) continue;
+    try {
+      records.set(key, parseStoredReminder(JSON.parse(value)));
+    } catch {
+      records.set(key, null);
+    }
+  }
+  return records;
 }
 
 export async function startNotificationResponseObserver(

@@ -1,7 +1,8 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { create } from 'zustand';
-import { createJSONStorage, persist } from 'zustand/middleware';
+import { persist } from 'zustand/middleware';
 
+import type { AiGeneratedTask } from '@/api/types';
+import { debouncedStorage } from '@/lib/debounced-storage';
 import { syncDailyNotifications } from '@/lib/notifications';
 import { dayKey } from '@/stores/pomodoro-store';
 import { useSettingsStore } from '@/stores/settings-store';
@@ -23,6 +24,8 @@ export interface DumpDay {
   sortedAt: number | null;
   sortedText: string | null;
   taskCount: number;
+  /** To-dos a sort found that haven't been reviewed yet. Absent on older pages. */
+  drafts?: AiGeneratedTask[];
 }
 
 interface BrainDumpState {
@@ -31,7 +34,9 @@ interface BrainDumpState {
   /** Adds a line to today's page (the quick-capture field). */
   append: (text: string) => void;
   /** `sentText` is the page as it was sent, so lines typed meanwhile still count as new. */
-  markSorted: (day: string, result: { note: DumpDay['note']; taskCount: number; sentText: string }) => void;
+  markSorted: (day: string, result: { note: DumpDay['note']; taskCount: number; sentText: string; drafts: AiGeneratedTask[] }) => void;
+  /** What is left to review, after some were created or dropped. */
+  setDrafts: (day: string, drafts: AiGeneratedTask[]) => void;
   setNote: (day: string, note: DumpDay['note']) => void;
   remove: (day: string) => void;
 }
@@ -49,10 +54,14 @@ export const useBrainDumpStore = create<BrainDumpState>()(
     (set, get) => {
       function patch(day: string, change: Partial<DumpDay>) {
         const current = get().days[day] ?? blank(day);
+        const isNew = !get().days[day];
         const days = { ...get().days, [day]: { ...current, ...change } };
-        const cutoff = dayKey(new Date(Date.now() - KEEP_DAYS * 86_400_000));
-        for (const key of Object.keys(days)) {
-          if (key < cutoff || (!days[key].text.trim() && !days[key].note && key !== day)) delete days[key];
+        // Tidy up once a day, when its page starts, not on every keystroke.
+        if (isNew) {
+          const cutoff = dayKey(new Date(Date.now() - KEEP_DAYS * 86_400_000));
+          for (const key of Object.keys(days)) {
+            if (key < cutoff || (!days[key].text.trim() && !days[key].note && !days[key].drafts?.length && key !== day)) delete days[key];
+          }
         }
         set({ days });
       }
@@ -71,7 +80,11 @@ export const useBrainDumpStore = create<BrainDumpState>()(
             taskCount: result.taskCount,
             sortedAt: Date.now(),
             sortedText: result.sentText,
+            drafts: result.drafts,
           }),
+        setDrafts: (day, drafts) => {
+          if (get().days[day]) patch(day, { drafts });
+        },
         setNote: (day, note) => patch(day, { note }),
         remove: (day) => {
           const days = { ...get().days };
@@ -82,19 +95,11 @@ export const useBrainDumpStore = create<BrainDumpState>()(
     },
     {
       name: 'patchwork-brain-dump',
-      storage: createJSONStorage(() => AsyncStorage),
+      storage: debouncedStorage(),
       partialize: ({ days }) => ({ days }),
     }
   )
 );
-
-/** Text added since the last sort, so sorting twice doesn't make every to-do twice. */
-export function unsortedText(entry: DumpDay | undefined): string {
-  if (!entry) return '';
-  if (!entry.sortedText) return entry.text.trim();
-  if (entry.text.startsWith(entry.sortedText)) return entry.text.slice(entry.sortedText.length).trim();
-  return entry.text.trim();
-}
 
 /** Re-schedules the morning/evening nudges from Settings. */
 export function syncBrainDumpReminders() {

@@ -33,7 +33,7 @@ export default function BoardAssistantScreen() {
     return <JiraAssistantChat boardRef={ref} detail={detail} credentials={detail.jiraCredentials} jira={detail.jira} voice={voice === '1'} />;
   }
   if (deckId != null && deck.data) {
-    return <DeckAssistantChat boardId={deckId} boardTitle={detail.summary?.title ?? 'this board'} detail={deck.data} voice={voice === '1'} />;
+    return <DeckAssistantChat boardRef={ref} boardId={deckId} boardTitle={detail.summary?.title ?? 'this board'} detail={deck.data} voice={voice === '1'} />;
   }
 
   const cause = detail.error ?? deck.error;

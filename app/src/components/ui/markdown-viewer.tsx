@@ -1,4 +1,4 @@
-import { MaterialCommunityIcons } from '@expo/vector-icons';
+import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { Image } from 'expo-image';
 import { memo, useMemo } from 'react';
 import { Linking, Platform, Pressable, ScrollView, StyleSheet } from 'react-native';

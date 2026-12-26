@@ -1,4 +1,4 @@
-import { MaterialCommunityIcons } from '@expo/vector-icons';
+import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { Host, LinearWavyProgressIndicator, LoadingIndicator } from '@expo/ui/jetpack-compose';
 import { fillMaxWidth, size } from '@expo/ui/jetpack-compose/modifiers';
 import Animated, { FadeIn, ZoomIn } from 'react-native-reanimated';

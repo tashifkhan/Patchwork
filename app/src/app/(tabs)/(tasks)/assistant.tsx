@@ -1,12 +1,12 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { Stack, router, useLocalSearchParams } from 'expo-router';
-import { useMemo, useRef } from 'react';
+import { useMemo } from 'react';
 
-import { AssistantChat, type AssistantAdapter } from '@/components/assistant/assistant-chat';
-import type { AttachOption } from '@/components/assistant/attach-sheet';
+import { AssistantChat } from '@/components/assistant/assistant-chat';
 import { LoadingState } from '@/components/ui/loading';
 import { rows } from '@/features/assistant/engine';
 import { stamp } from '@/features/assistant/ranges';
+import type { AssistantAdapter, AttachOption, Snapshot } from '@/features/assistant/types';
 import { useGitHubIssues } from '@/features/github/queries';
 import { taskRow, type TodoEnv } from '@/features/tasks/assistant/domain';
 import { describeTaskAction, githubRef, taskAssistantContext } from '@/features/tasks/assistant/plan';
@@ -46,11 +46,6 @@ export default function TodoAssistantScreen() {
         : null,
     [tasks, lists, github, deviceEvents, hiddenCalendars, mondayFirst]
   );
-  // The to-dos a waiting plan was made against. Refs are positions in this
-  // snapshot, so a sync in the background can't point a plan at different
-  // to-dos. A new request with no plan waiting reads them fresh.
-  const frozen = useRef<TodoEnv | null>(null);
-  const env = () => frozen.current ?? live!;
   const defaultListId = live
     ? live.context.lists.some((list) => list.id === aiDefaultListId)
       ? (aiDefaultListId ?? undefined)
@@ -68,7 +63,13 @@ export default function TodoAssistantScreen() {
 
   const openCount = live.context.tasks.filter((task) => !task.completed).length;
 
-  const adapter: AssistantAdapter<StagedTaskAction> = {
+  // A waiting plan keeps the to-dos it was made against (`frozen`). A new
+  // request with no plan waiting reads them fresh.
+  const adapterFor = (frozen: Snapshot<TodoEnv>): AssistantAdapter<StagedTaskAction> => {
+    const env = () => frozen.current ?? live;
+    return {
+    key: 'todos',
+    href: '/assistant',
     scope: 'todos',
     title: 'Assistant',
     subtitle: 'To-dos, calendar and GitHub',
@@ -88,9 +89,9 @@ export default function TodoAssistantScreen() {
     talkLabel: 'Talk to the assistant',
     thinking: 'Reading your to-dos…',
     target: 'your to-dos',
-    async ask({ request, attached, history, current, instructions, onLookup }) {
+    async ask({ request, attached, history, current, instructions, onLookup, signal }) {
       if (!current.length) frozen.current = live;
-      return askTaskAssistant({ env: env(), defaultListId, request, attached, history, current: current.map((entry) => entry.action), instructions, onLookup });
+      return askTaskAssistant({ env: env(), defaultListId, request, attached, history, current: current.map((entry) => entry.action), instructions, onLookup, signal });
     },
     async apply(entry) {
       return runTaskAction(env(), entry, defaultListId);
@@ -155,7 +156,8 @@ export default function TodoAssistantScreen() {
       }
       return null;
     },
+    };
   };
 
-  return <AssistantChat adapter={adapter} autoListen={voice === '1'} />;
+  return <AssistantChat chatKey="todos" adapterFor={adapterFor} autoListen={voice === '1'} />;
 }

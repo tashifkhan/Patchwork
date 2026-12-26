@@ -1,4 +1,4 @@
-import { MaterialCommunityIcons } from '@expo/vector-icons';
+import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { Stack } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
 import { FlatList, Platform, Pressable, RefreshControl, type ViewStyle } from 'react-native';

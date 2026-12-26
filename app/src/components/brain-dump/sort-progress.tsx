@@ -1,4 +1,4 @@
-import { MaterialCommunityIcons } from '@expo/vector-icons';
+import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { SymbolView } from 'expo-symbols';
 import { ActivityIndicator } from 'react-native';
 import Animated, { FadeIn, ZoomIn } from 'react-native-reanimated';

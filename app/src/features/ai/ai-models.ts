@@ -259,14 +259,6 @@ export function supportsAudio(selection: AiModelSelection) {
   return selection.providerId === 'google';
 }
 
-export function capabilityLabel(model: AiModelInfo | AiModelSelection) {
-  const input = model.input?.length ? model.input : ['text'];
-  const output = model.output?.length ? model.output : ['text'];
-  const labels = [`In: ${input.join('/')}`, `Out: ${output.join('/')}`];
-  if (model.reasoning) labels.push('Reasoning');
-  return labels.join(' · ');
-}
-
 export function modelBadges(model: AiModelInfo | AiModelSelection): string[] {
   const badges: string[] = [];
   if (model.input?.includes('image')) badges.push('Vision');

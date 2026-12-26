@@ -1,4 +1,4 @@
-import { MaterialCommunityIcons } from '@expo/vector-icons';
+import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { type ComponentProps, type ReactNode } from 'react';
 import { SymbolView, type SFSymbol } from 'expo-symbols';
 import { Platform, Pressable, type StyleProp, type ViewStyle } from 'react-native';

@@ -21,7 +21,6 @@ interface UiState {
   setSelectedListId: (listId: string | null) => void;
   setSelectedTag: (tag: string | null) => void;
   setSelectedBoardId: (boardId: number | null) => void;
-  clearFilters: () => void;
 }
 
 export const useUiStore = create<UiState>((set) => ({
@@ -42,5 +41,4 @@ export const useUiStore = create<UiState>((set) => ({
   },
   setSelectedTag: (selectedTag) => set({ selectedTag }),
   setSelectedBoardId: (selectedBoardId) => set({ selectedBoardId }),
-  clearFilters: () => set({ selectedListId: null, selectedTag: null }),
 }));

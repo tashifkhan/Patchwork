@@ -1,5 +1,4 @@
 import type { Task } from '@/api/types';
-import { describeRrule } from '@/lib/recurrence';
 
 /**
  * Plain-text to-dos: Markdown checklists under a
@@ -56,17 +55,6 @@ export function listsToMarkdown(lists: { name: string; tasks: Task[] }[], option
     parts.push(`## ${list.name}`, '', tasksToMarkdown(list.tasks), '');
   }
   return parts.join('\n').trimEnd() + '\n';
-}
-
-/** A single to-do as text, for sharing one item. */
-export function taskToText(task: Task): string {
-  const parts = [task.title];
-  const repeat = task.rrule ? describeRrule(task.rrule) : null;
-  if (task.due_at) parts.push(`Due ${new Date(task.due_at).toLocaleString()}${repeat ? ` (${repeat.toLowerCase()})` : ''}`);
-  if (task.tags.length) parts.push(task.tags.map((tag) => `#${tag}`).join(' '));
-  if (task.markdown.trim()) parts.push('', task.markdown.trim());
-  if (task.children.length) parts.push('', tasksToMarkdown(task.children));
-  return parts.join('\n');
 }
 
 /**
