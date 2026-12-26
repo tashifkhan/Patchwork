@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 
 import type { Task } from '@/api/types';
-import { bucketOf, flattenTasks, liftOpenSubtasks } from '@/features/tasks/task-buckets';
+import { bucketOf, flattenTasks, justChanged, liftOpenSubtasks } from '@/features/tasks/task-buckets';
 
 const now = new Date('2026-07-20T10:00:00.000Z');
 
@@ -40,4 +40,12 @@ describe('task buckets', () => {
     const input = [parent];
     expect(liftOpenSubtasks(input)).toBe(input);
   });
+});
+
+test('only a to-do changed a moment ago fades in', () => {
+  const at = Date.parse('2026-07-20T10:00:00.000Z');
+  expect(justChanged('2026-07-20T09:59:55.000Z', at)).toBe(true);
+  expect(justChanged('2026-07-20T09:58:00.000Z', at)).toBe(false);
+  expect(justChanged(null, at)).toBe(false);
+  expect(justChanged('not a date', at)).toBe(false);
 });

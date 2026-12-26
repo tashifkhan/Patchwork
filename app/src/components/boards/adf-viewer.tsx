@@ -2,7 +2,6 @@ import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { Image } from 'expo-image';
 import { useMemo, useState, type ReactNode } from 'react';
 import {
-  Linking,
   Modal,
   Platform,
   Pressable,
@@ -21,6 +20,7 @@ import { DURATION } from '@/lib/motion';
 import type { ThemeColors } from '@/lib/theme';
 import { withAlpha } from '@/lib/theme';
 import { Text, View } from '@/tw';
+import { openSafeUrl } from '@/lib/open-url';
 
 const ANDROID = Platform.OS === 'android';
 const MONO = Platform.select({ ios: 'Menlo', default: 'monospace' });
@@ -852,15 +852,4 @@ function prettyLink(url: string): string {
   const issue = /\/browse\/([A-Z][A-Z0-9_]+-\d+)/i.exec(url)?.[1];
   if (issue) return issue;
   return url.replace(/^https?:\/\//, '').replace(/\/$/, '');
-}
-
-async function openSafeUrl(rawUrl: string) {
-  let scheme: string;
-  try {
-    scheme = new URL(rawUrl).protocol.toLowerCase();
-  } catch {
-    return;
-  }
-  if (!['https:', 'http:', 'mailto:', 'tel:'].includes(scheme)) return;
-  if (await Linking.canOpenURL(rawUrl)) await Linking.openURL(rawUrl);
 }

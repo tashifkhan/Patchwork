@@ -252,6 +252,9 @@ function pushAssistantSnapshot(tasks: Task[], today: TodayProps) {
   });
 }
 
+/** What each Android widget last drew, without the time it was made. */
+const lastPushed = new Map<string, string>();
+
 /** Push fresh props to every widget kind. No-op on web. */
 export async function pushAllWidgets(tasks: Task[]): Promise<void> {
   if (!isIOS && !isAndroid) return;
@@ -260,19 +263,24 @@ export async function pushAllWidgets(tasks: Task[]): Promise<void> {
 
   // On Android these resolve to the *.android.tsx Jetpack Compose widgets. Each push
   // stands alone, so one widget the native side rejects doesn't freeze the others.
-  const push = (name: string, update: () => void) => {
+  // On Android a push blocks on a disk write, so one that would draw the same thing is
+  // skipped. The day counts too: the widgets say "Tomorrow" or "2d late" as they draw. iOS always gets it, because its timelines carry the change at midnight.
+  const push = (name: string, update: () => void, props?: object) => {
+    const content = isAndroid ? JSON.stringify([new Date().toDateString(), { ...props, generatedAt: 0 }]) : null;
+    if (content && lastPushed.get(name) === content) return;
     try {
       update();
+      if (content) lastPushed.set(name, content);
     } catch (error) {
       console.warn(`${name} widget push failed`, error);
     }
   };
-  push('Today', () => TodayWidget.updateSnapshot(withoutNulls(snaps.today)));
-  push('Upcoming', () => UpcomingWidget.updateSnapshot(withoutNulls(snaps.upcoming)));
-  push('List', () => ListWidget.updateSnapshot(withoutNulls(snaps.list)));
-  push('Week', () => WeekWidget.updateSnapshot(withoutNulls(snaps.week)));
-  push('Progress', () => ProgressWidget.updateSnapshot(withoutNulls(snaps.progress)));
-  push('Next up', () => GlanceWidget.updateSnapshot(withoutNulls(snaps.glance)));
+  push('Today', () => TodayWidget.updateSnapshot(withoutNulls(snaps.today)), snaps.today);
+  push('Upcoming', () => UpcomingWidget.updateSnapshot(withoutNulls(snaps.upcoming)), snaps.upcoming);
+  push('List', () => ListWidget.updateSnapshot(withoutNulls(snaps.list)), snaps.list);
+  push('Week', () => WeekWidget.updateSnapshot(withoutNulls(snaps.week)), snaps.week);
+  push('Progress', () => ProgressWidget.updateSnapshot(withoutNulls(snaps.progress)), snaps.progress);
+  push('Next up', () => GlanceWidget.updateSnapshot(withoutNulls(snaps.glance)), snaps.glance);
   // Quick add has no data, but a push is what stores its layout and redraws it.
   push('Quick add', () => CaptureWidget.updateSnapshot({}));
 
