@@ -14,6 +14,10 @@ All notable changes to Patchwork. Versions follow semver, and each section is th
 - The offline copy is saved one list at a time, and only when that list changed. Very large accounts no longer risk outgrowing what Android can read back.
 - On Android, a widget is skipped when it would draw the same thing again.
 
+### Fixed
+
+- On Android, to-dos at the top of a long list could stay invisible after the list loaded or synced, leaving a gap.
+
 ## [1.20.0] - 2026-12-26
 
 ### Added

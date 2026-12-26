@@ -1,5 +1,5 @@
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
-import { memo } from 'react';
+import { memo, useState } from 'react';
 import { Platform, Pressable } from 'react-native';
 import Animated, { FadeIn, FadeOut, ZoomIn } from 'react-native-reanimated';
 
@@ -11,6 +11,7 @@ import { haptics } from '@/lib/haptics';
 import { PressGlow, useElasticPress } from '@/components/ui/elastic';
 import { withAlpha } from '@/lib/theme';
 import { DURATION, EASING, listPlacement, PAISA } from '@/lib/motion';
+import { justChanged } from '@/features/tasks/task-buckets';
 import { describeWhen } from '@/features/tasks/when';
 import { router } from 'expo-router';
 
@@ -61,6 +62,7 @@ function TaskItemComponent({
   onLongPress,
 }: TaskItemProps) {
   const { colors } = useTheme();
+  const [fadesIn] = useState(() => justChanged(task.updated_at, Date.now()));
   // Paisa's elasticCard: the whole row dips under the finger, lets go on scroll.
   const press = useElasticPress({ maxStretch: 0.012, maxTranslate: 1, pressedScale: 0.98, releaseOnDrag: true });
   const when = describeWhen(task.due_at);
@@ -83,7 +85,7 @@ function TaskItemComponent({
 
   return (
     <Animated.View
-      entering={FadeIn.duration(DURATION.medium1).easing(EASING.emphasizedDecelerate)}
+      entering={fadesIn ? FadeIn.duration(DURATION.medium1).easing(EASING.emphasizedDecelerate) : undefined}
       exiting={FadeOut.duration(DURATION.short4).easing(EASING.emphasizedAccelerate)}
       // Paisa: rows glide to their new place and settle with a small bounce.
       layout={listPlacement()}>

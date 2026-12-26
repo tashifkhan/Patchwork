@@ -78,3 +78,15 @@ export function liftOpenSubtasks(tasks: Task[]): Task[] {
   const roots = tasks.map(prune);
   return lifted.length === 0 ? tasks : [...roots, ...lifted];
 }
+
+const JUST_CHANGED_MS = 15_000;
+
+/**
+ * Whether a row should fade in: only a to-do that was just added or changed. On Android the fade
+ * starts by hiding the row, and a list that changes meanwhile can leave it hidden for good, so
+ * rows that arrive together, at launch or from a sync, appear at once.
+ */
+export function justChanged(updatedAt: string | null, now: number) {
+  const age = updatedAt ? now - Date.parse(updatedAt) : NaN;
+  return Math.abs(age) < JUST_CHANGED_MS;
+}
