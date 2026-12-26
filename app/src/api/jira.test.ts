@@ -5,6 +5,8 @@ import type { JiraCredentials } from '@/lib/credentials-types';
 import {
   createJiraIssue,
   fetchJiraBoardDetail,
+  fetchJiraHistory,
+  fetchJiraChanges,
   fetchJiraIssueSprint,
   jiraDescriptionMedia,
   jiraSearchJql,
@@ -323,4 +325,24 @@ describe('jiraDescriptionMedia', () => {
   test('no media, nothing to match', () => {
     expect(jiraDescriptionMedia(creds, { type: 'doc', content: [] }, attachments, '')).toEqual({});
   });
+});
+
+test('board history keeps the user filter across sprints and includes older resolutions', async () => {
+  const calls = mockJira(() => ({ json: { total: 31, issues: [{
+    id: '8', key: 'APP-8', fields: { summary: 'Old fix', status: { statusCategory: { key: 'done' } },
+      resolutiondate: '2025-01-12', closedSprints: [{ id: 2, name: 'Sprint 2' }] },
+  }] } }));
+  const result = await fetchJiraHistory(creds, board.id, 'either', { offset: 30, includeOpen: false, from: '2025-01-01' });
+  const url = new URL(calls[0].path, creds.site);
+  expect(url.pathname).toBe('/rest/agile/1.0/board/7/issue');
+  expect(url.searchParams.get('startAt')).toBe('30');
+  expect(url.searchParams.get('jql')).toBe('(assignee = currentUser() OR reporter = currentUser()) AND statusCategory = Done AND resolved >= "2025-01-01" ORDER BY updated DESC, key DESC');
+  expect(result.issues[0]).toMatchObject({ resolved: '2025-01-12', sprint: { name: 'Sprint 2' } });
+});
+
+test('reads a Jira change page only for valid issue keys', async () => {
+  const calls = mockJira(() => ({ json: { total: 0, values: [] } }));
+  await expect(fetchJiraChanges(creds, '../other', 0)).rejects.toThrow();
+  await fetchJiraChanges(creds, 'APP-8', 20);
+  expect(calls.map((call) => call.path)).toEqual(['/rest/api/3/issue/APP-8/changelog?startAt=20&maxResults=20']);
 });

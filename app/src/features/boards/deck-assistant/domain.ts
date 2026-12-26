@@ -1,3 +1,4 @@
+import type { fetchDeckActivity, fetchDeckHistory } from '@/api/deck';
 import { arg, rows, score, words, type AssistantDomain, type LookupTool } from '@/features/assistant/engine';
 import { RANGE_HINT, inRange, readRange, stamp } from '@/features/assistant/ranges';
 
@@ -6,6 +7,8 @@ import { normalizeCardRef, type DeckAssistantContext, type DeckContextCard } fro
 export interface DeckEnv {
   context: DeckAssistantContext;
   now?: Date;
+  history?: typeof fetchDeckHistory;
+  activity?: typeof fetchDeckActivity;
 }
 
 const ROWS = 25;
@@ -32,6 +35,51 @@ function stackFilter(args: Record<string, unknown>, env: DeckEnv): ((card: DeckC
 }
 
 const tools: LookupTool<DeckEnv>[] = [
+  {
+    name: 'history',
+    args: `query?: string, range?: ${RANGE_HINT}, offset?: number, limit?: number`,
+    about: 'Archived cards and retained deleted cards on this board. Range uses last modification or deletion. Compare with live cards for historical themes. Read only.',
+    async run(args, env) {
+      if (!env.history) return 'Deck history unavailable.';
+      const rangeText = arg.text(args, 'range');
+      const range = readRange(rangeText, env.now);
+      if (rangeText && !range) return `Unknown range. Use ${RANGE_HINT}.`;
+      const { archived, deleted } = await env.history(env.context.boardId);
+      const query = words(arg.text(args, 'query') ?? '');
+      const cards = [
+        ...(deleted ?? []).map((card) => ({ card, state: 'deleted', stack: '' })),
+        ...(archived ?? []).flatMap((stack) => (stack.cards ?? []).map((card) => ({ card, state: 'archived', stack: stack.title }))),
+      ].map((entry) => {
+        const seconds = Number(entry.state === 'deleted' ? entry.card.deletedAt : entry.card.lastModified);
+        const time = seconds > 0 && seconds < 1e11 ? seconds * 1000 : 0;
+        return { ...entry, time };
+      }).filter(({ time }) => !range || (time && inRange(new Date(time), range)))
+        .sort((a, b) => b.time - a.time)
+        .filter(({ card }) => score(`${card.title} ${card.description ?? ''} ${card.labels?.map((label) => label.title).join(' ') ?? ''}`, query));
+      const offset = arg.number(args, 'offset', 0, cards.length);
+      const limit = arg.number(args, 'limit', 30, 60);
+      const page = cards.slice(offset, offset + limit).map(({ card, state, stack, time }) => {
+        const date = time ? stamp(new Date(time).toISOString()) : undefined;
+        return [state, card.title, stack, card.labels?.map((label) => label.title).join(', '), date && `${state === 'deleted' ? 'deleted' : 'modified'} ${date}`];
+      });
+      return [
+        `Archive: ${archived ? 'available' : 'unavailable'}. Trash: ${deleted ? 'available' : 'unavailable'}. ${cards.length} matches, offset ${offset}.`,
+        rows(page, cards.length - offset, limit),
+      ].join('\n');
+    },
+  },
+  {
+    name: 'deck_activity',
+    args: 'ref?: string',
+    about: 'Up to 50 retained Nextcloud events. Give a live card ref for its changes, omit for board events.',
+    async run(args, env) {
+      if (!env.activity) return 'Deck activity unavailable.';
+      const ref = normalizeCardRef(args.ref, env.context);
+      if (args.ref != null && !ref) return 'Unknown card on this board.';
+      const events = await env.activity(env.context.boardId, ref ? env.context.byRef.get(ref)?.id : undefined);
+      return rows(events.map((event) => [stamp(event.datetime), event.subject]), events.length, 50);
+    },
+  },
   {
     name: 'find_cards',
     args: 'query: string, column?: string, limit?: number',
@@ -109,7 +157,7 @@ function map(env: DeckEnv): string {
   }
   const overdue = context.cards.filter((card) => card.due && new Date(card.due) < now);
   return [
-    `Board: ${JSON.stringify(context.boardTitle)} on Nextcloud Deck. ${context.cards.length} cards.`,
+    `Board: ${JSON.stringify(context.boardTitle)} on Nextcloud Deck. ${context.cards.length} live cards. Use history for archives and trash, deck_activity for changes.`,
     `Columns in order (name | cards): ${context.stacks.map((stack) => `${stack.title} | ${context.cards.filter((card) => card.stackId === stack.id).length}`).join('; ') || 'none yet'}`,
     labels.size ? `Labels: ${[...labels].sort((a, b) => b[1] - a[1]).slice(0, 30).map(([label]) => `#${label}`).join(' ')}` : '',
     people.size ? `People: ${[...people].join(', ')}` : '',

@@ -30,6 +30,7 @@ export interface Task {
   description: string;
   markdown: string;
   completed: boolean;
+  completed_at?: string | null;
   priority: number | null;
   due_at: string | null;
   /**
