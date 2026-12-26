@@ -1,4 +1,4 @@
-import { createDeckCard, createDeckStack, deleteDeckCard, reorderDeckCard, updateDeckCard, updateDeckStack } from '@/api/deck';
+import { fetchDeckActivity, fetchDeckHistory, createDeckCard, createDeckStack, deleteDeckCard, reorderDeckCard, updateDeckCard, updateDeckStack } from '@/api/deck';
 import { generateAssistantJson, localTimeContext, readAudioAttachment, readImageAttachment } from '@/features/ai/generate-tasks';
 import { runAssistantLoop, type AssistantTurn, type LookupRecord } from '@/features/assistant/engine';
 
@@ -45,7 +45,7 @@ export async function askDeckAssistant(input: {
         : undefined;
   const result = await runAssistantLoop({
     domain: deckDomain,
-    env: input.env,
+    env: { ...input.env, history: fetchDeckHistory, activity: fetchDeckActivity },
     timeContext: localTimeContext(),
     request: 'text' in input.request ? { text: input.request.text, image: !!input.request.image } : { voice: true },
     attached: input.attached,

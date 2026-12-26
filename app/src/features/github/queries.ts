@@ -24,7 +24,7 @@ import {
 } from '@/stores/github-session-store';
 import { useSettingsStore } from '@/stores/settings-store';
 
-function useGitHubInputs() {
+export function useGitHubInputs() {
   const repositories = useSettingsStore((state) => state.githubRepositories);
   const scope = useSettingsStore((state) => state.githubIssueScope);
   const issueState = useSettingsStore((state) => state.githubIssueState);

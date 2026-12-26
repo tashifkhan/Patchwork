@@ -7,7 +7,7 @@ import { taskRef } from '@/features/tasks/model';
 import { createTaskList, createTaskWithChecklist, deleteTask, updateTask, updateTaskList } from '@/features/tasks/repository';
 import { normalizeTags } from '@/features/tasks/tags';
 import { cancelTaskReminder } from '@/lib/notifications';
-import { addToRecycleBin } from '@/lib/recycle-bin';
+import { addToRecycleBin, loadRecycleBin } from '@/lib/recycle-bin';
 import { togglePatch } from '@/lib/task-actions';
 
 import { todoDomain, taskRow, type TodoEnv } from './domain';
@@ -76,7 +76,7 @@ export async function askTaskAssistant(input: {
         : undefined;
   const result = await runAssistantLoop({
     domain: todoDomain,
-    env: input.env,
+    env: { ...input.env, deleted: loadRecycleBin },
     timeContext: localTimeContext(),
     request: 'text' in input.request ? { text: input.request.text, image: !!input.request.image } : { voice: true },
     attached: input.attached,

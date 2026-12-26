@@ -163,6 +163,7 @@ export interface GitHubIssue {
   assignees: GitHubUser[];
   created_at: string;
   updated_at: string;
+  closed_at?: string | null;
   html_url: string;
   completed: boolean;
   source: 'github';

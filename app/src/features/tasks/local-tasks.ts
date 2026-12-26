@@ -165,6 +165,7 @@ function localTask(payload: TaskCreate, list: LocalListRecord, uid: string): Tas
     description: payload.markdown ?? '',
     markdown: payload.markdown ?? '',
     completed: payload.completed ?? false,
+    completed_at: payload.completed ? new Date().toISOString() : null,
     priority: payload.priority ?? null,
     due_at: payload.due_at ?? null,
     reminder_at: payload.reminder_at ?? null,
@@ -229,6 +230,8 @@ export async function updateLocalTask(taskId: string, patch: TaskUpdate): Promis
         updated = {
           ...task,
           ...fields,
+          ...(fields.completed !== undefined && fields.completed !== task.completed
+            ? { completed_at: fields.completed ? new Date().toISOString() : null } : {}),
           ...(fields.markdown !== undefined ? { description: fields.markdown } : {}),
           ...(fields.tags !== undefined ? { tags: normalizeTags(fields.tags) } : {}),
           ...(list ? { list_id: listId!, list_name: list.name } : {}),

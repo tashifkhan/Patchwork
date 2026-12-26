@@ -7,7 +7,8 @@ import { LoadingState } from '@/components/ui/loading';
 import { rows } from '@/features/assistant/engine';
 import { stamp } from '@/features/assistant/ranges';
 import type { AssistantAdapter, AttachOption, Snapshot } from '@/features/assistant/types';
-import { useGitHubIssues } from '@/features/github/queries';
+import { fetchGitHubIssues } from '@/api/github';
+import { useGitHubInputs, useGitHubIssues } from '@/features/github/queries';
 import { taskRow, type TodoEnv } from '@/features/tasks/assistant/domain';
 import { describeTaskAction, githubRef, taskAssistantContext } from '@/features/tasks/assistant/plan';
 import { askTaskAssistant, describeAttachedTask, runTaskAction, type StagedTaskAction } from '@/features/tasks/assistant/run';
@@ -30,6 +31,8 @@ export default function TodoAssistantScreen() {
   const tasks = useTasks().data;
   const lists = useTaskLists().data;
   const github = useGitHubIssues().data?.issues;
+  const { repositories, scope, authenticated, viewerLogin, connection } = useGitHubInputs();
+  const canReadGitHub = repositories.length > 0 && (authenticated || connection.status === 'disconnected');
   const aiDefaultListId = useSettingsStore((state) => state.aiDefaultListId);
   const deviceEvents = useSettingsStore((state) => state.deviceEvents);
   const hiddenCalendars = useSettingsStore((state) => state.hiddenEventCalendars);
@@ -40,11 +43,14 @@ export default function TodoAssistantScreen() {
       tasks && lists
         ? {
             context: taskAssistantContext(tasks, lists, github ?? []),
+            githubHistory: canReadGitHub
+              ? (state) => fetchGitHubIssues({ repositories, scope, state, authenticated, viewerLogin })
+              : undefined,
             events: deviceEvents ? (from, to) => listDeviceEvents(from, to, hiddenCalendars) : null,
             mondayFirst,
           }
         : null,
-    [tasks, lists, github, deviceEvents, hiddenCalendars, mondayFirst]
+    [tasks, lists, github, deviceEvents, hiddenCalendars, mondayFirst, canReadGitHub, repositories, scope, authenticated, viewerLogin]
   );
   const defaultListId = live
     ? live.context.lists.some((list) => list.id === aiDefaultListId)
