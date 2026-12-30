@@ -2,6 +2,27 @@
 
 All notable changes to Patchwork. Versions follow semver, and each section is the source for that tag's GitHub release body.
 
+## [1.22.0] - 2026-12-30
+
+Boards sync in the background like tasks, the Android navbar lights up where you touch it, and predictive back previews returning to the main pages.
+
+### Added
+
+- Deck and Jira boards start loading at launch and refresh when you return to the app, before you open the Boards tab.
+- A board skeleton shows while the first load runs, and a thin progress bar shows during later refreshes.
+- Android predictive back previews going back to the Tasks home tab from another main tab. When the screen underneath has no picture, the preview uses the theme background.
+- The floating navbar glow follows your finger across tabs, sits over the selected pill, and starts a ripple where you touch. It also follows mouse and stylus hover.
+
+### Changed
+
+- Every floating + button takes the shape and size picked under Appearance, Calendar included.
+- The assistant chat rises with its message box and stays put when the keyboard closes.
+
+### Fixed
+
+- Picking an item from a + menu clears the menu before the next page opens, so it no longer flashes in the back preview.
+- The assistant welcome page waits for the message box to be measured, so its text and suggestions no longer land out of place on some fresh starts.
+
 ## [1.21.0] - 2026-12-26
 
 ### Added
