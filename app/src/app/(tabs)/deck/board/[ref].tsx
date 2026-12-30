@@ -623,7 +623,6 @@ export default function BoardScreen() {
         {!IOS && (detail.canCreate || aiFab) ? (
           // Same + as Tasks: what adds to this board, the item nearest the button.
           <FabMenu
-            shape="setting"
             icon={aiFab ? 'hexagon-multiple-outline' : undefined}
             tone={aiFab ? 'tertiary' : undefined}
             accessibilityLabel={aiFab ? 'Ask AI or add to this board' : 'Add to this board'}

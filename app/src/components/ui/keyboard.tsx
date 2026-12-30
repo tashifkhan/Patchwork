@@ -2,6 +2,7 @@ import {
   useCallback,
   useContext,
   useRef,
+  useState,
   type ComponentProps,
   type ComponentType,
   type Ref,
@@ -13,13 +14,13 @@ import {
   useReanimatedKeyboardAnimation,
   type KeyboardAwareScrollViewRef,
 } from 'react-native-keyboard-controller';
-import { useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
+import { useAnimatedStyle } from 'react-native-reanimated';
 import { useCssElement } from 'react-native-css';
 
 import { ThemeContext } from '@/components/theme/context';
 
-export { KeyboardProvider, KeyboardController } from 'react-native-keyboard-controller';
-export type { KeyboardAwareScrollViewRef } from 'react-native-keyboard-controller';
+export { KeyboardChatScrollView, KeyboardProvider, KeyboardController } from 'react-native-keyboard-controller';
+export type { KeyboardAwareScrollViewRef, KeyboardChatScrollViewRef } from 'react-native-keyboard-controller';
 
 /** Room kept between the caret of a focused field and the top of the keyboard. */
 export const FIELD_CLEARANCE = 24;
@@ -42,7 +43,9 @@ type KeyboardScrollViewProps = ComponentProps<typeof KeyboardAwareScrollView> & 
 };
 
 /**
- * The app's scroll container for anything with a text field in it.
+ * The app's scroll container for anything with a text field in it. It only
+ * moves for a focused field inside it; a chat, whose field sits in a bar over
+ * the messages, needs `KeyboardChatScrollView`.
  *
  * Expo apps draw edge to edge, so neither platform shrinks the window for the
  * keyboard any more. This scrolls the focused field above the keyboard as the
@@ -96,23 +99,26 @@ export function isKeyboardVisible() {
  * the keyboard from launch. A bar that mounts while the keyboard is already
  * rising therefore starts in the right place on its first frame, instead of
  * waiting for the next keyboard event.
+ *
+ * `offset` is how much of the keyboard's height the bar doesn't travel. Pass it
+ * to a `KeyboardChatScrollView` behind the bar so the two rise together.
  */
 export function useKeyboardLift(bottom: number, gap = 10) {
   const { height } = useReanimatedKeyboardAnimation();
   const anchor = useRef<RNView>(null);
   const { height: windowHeight } = useWindowDimensions();
-  const belowScreen = useSharedValue(0);
+  const [belowScreen, setBelowScreen] = useState(0);
 
   const measure = useCallback(() => {
     anchor.current?.measureInWindow((_x, y) => {
-      belowScreen.set(Math.max(0, windowHeight - y));
+      setBelowScreen(Math.max(0, windowHeight - y));
     });
-  }, [belowScreen, windowHeight]);
+  }, [windowHeight]);
 
   // `height` is negative while the keyboard is up: -0 closed, -kb open.
   const style = useAnimatedStyle(() => {
     const keyboard = -height.value;
-    const lift = keyboard > 0 ? Math.max(0, keyboard + gap - belowScreen.value - bottom) : 0;
+    const lift = keyboard > 0 ? Math.max(0, keyboard + gap - belowScreen - bottom) : 0;
     return { transform: [{ translateY: -lift }] };
   });
 
@@ -126,5 +132,5 @@ export function useKeyboardLift(bottom: number, gap = 10) {
     />
   );
 
-  return { style, marker };
+  return { style, marker, offset: belowScreen + bottom - gap };
 }

@@ -26,7 +26,7 @@ import Animated, {
 import { AssistantMark } from '@/components/assistant/assistant-mark';
 import { AttachSheet } from '@/components/assistant/attach-sheet';
 import { useTheme } from '@/components/theme/context';
-import { KeyboardScrollView, useKeyboardLift, type KeyboardAwareScrollViewRef } from '@/components/ui/keyboard';
+import { KeyboardChatScrollView, useKeyboardLift, type KeyboardChatScrollViewRef } from '@/components/ui/keyboard';
 import { LoadingSpinner } from '@/components/ui/loading';
 import { MenuView } from '@/components/ui/menu';
 import { NativeAlert } from '@/components/ui/native-alert';
@@ -101,7 +101,7 @@ export function AssistantChat<S extends StagedBase, E>({
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [detailId, setDetailId] = useState<string | null>(null);
   const [instructions] = useAssistantInstructions(adapter.scope);
-  const scroll = useRef<KeyboardAwareScrollViewRef>(null);
+  const scroll = useRef<KeyboardChatScrollViewRef>(null);
 
   // A failed request comes back here, unless something new is being written.
   const returned = conversation?.returned ?? null;
@@ -127,6 +127,8 @@ export function AssistantChat<S extends StagedBase, E>({
   );
   useEffect(() => () => leaveChat(chatKey), [chatKey]);
 
+  const welcome = turns.length === 0 && !sent;
+
   // Follow the conversation as it grows. Opening an old one starts at its end.
   const progress = `${id}:${turns.length}:${live.length}:${sent ? 1 : 0}`;
   useEffect(() => {
@@ -148,7 +150,15 @@ export function AssistantChat<S extends StagedBase, E>({
   const headerHeight = useHeaderHeight();
   const topPad = Platform.OS === 'ios' ? headerHeight + 12 : 12;
   const lift = useKeyboardLift(dockBottom, 0);
-  const [composerHeight, setComposerHeight] = useState(88);
+  // Room for the composer under the last message: its height when it first lays
+  // out, plus whatever it grows by (more lines, a photo), which moves the
+  // messages up with it.
+  const [composerHeight, setComposerHeight] = useState<number | null>(null);
+  const composerGrowth = useSharedValue(0);
+  function measureComposer(height: number) {
+    if (composerHeight == null) setComposerHeight(height);
+    else composerGrowth.set(Math.max(0, height - composerHeight));
+  }
 
   // ── Recording ──────────────────────────────────────────────────────
   const recorder = useAudioRecorder(RECORDING);
@@ -360,14 +370,22 @@ export function AssistantChat<S extends StagedBase, E>({
       />
       {phase === 'recording' ? <KeepAwake /> : null}
       <View className="bg-sf-bg flex-1">
-        <KeyboardScrollView
+        {/* Rises with the composer, and stays put when the keyboard closes so a reply isn't scrolled away. */}
+        <KeyboardChatScrollView
           ref={scroll}
-          className="flex-1"
+          offset={lift.offset}
+          keyboardLiftBehavior="persistent"
+          extraContentPadding={composerGrowth}
           keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="interactive"
           contentInsetAdjustmentBehavior="never"
           scrollIndicatorInsets={{ top: Platform.OS === 'ios' ? headerHeight : 0 }}
-          contentContainerStyle={{ flexGrow: 1, paddingHorizontal: 20, paddingTop: topPad, paddingBottom: composerHeight + 16, gap: 20 }}>
-          {turns.length === 0 && !sent ? (
+          // Only the welcome page fills the screen, to sit at its bottom. A short
+          // conversation keeps its own height, or the space under it would count
+          // as messages and the keyboard would push them off the top.
+          contentContainerStyle={{ flexGrow: welcome ? 1 : 0, paddingHorizontal: 20, paddingTop: topPad, paddingBottom: (composerHeight ?? 88) + 16, gap: 20 }}>
+          {/* Waits for the composer's height: a shift while its parts animate in leaves them stuck out of place. */}
+          {welcome && composerHeight != null ? (
             <Welcome adapter={adapter} instructions={instructions} onInstructions={openInstructions} working={phase === 'thinking'} disabled={phase !== 'idle'} onPick={(prompt) => send(prompt)} />
           ) : null}
 
@@ -432,11 +450,11 @@ export function AssistantChat<S extends StagedBase, E>({
               {live.length > 1 ? <LookupList lookups={live.slice(0, -1)} open /> : null}
             </View>
           ) : null}
-        </KeyboardScrollView>
+        </KeyboardChatScrollView>
 
         {lift.marker}
         <Animated.View
-          onLayout={(event) => setComposerHeight(event.nativeEvent.layout.height)}
+          onLayout={(event) => measureComposer(event.nativeEvent.layout.height)}
           style={[{ position: 'absolute', left: 0, right: 0, bottom: 0, paddingHorizontal: 12, paddingTop: 8, paddingBottom: dockBottom + 10, backgroundColor: colors.bg }, lift.style]}>
           <Composer
             adapter={adapter}

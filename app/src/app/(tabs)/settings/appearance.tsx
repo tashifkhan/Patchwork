@@ -244,7 +244,7 @@ function FabShapeGroup() {
   return (
     <SettingsGroup
       title="Floating buttons"
-      footer={`The + buttons on Tasks and Boards are a ${label.toLowerCase()}. They turn one notch when they open.`}>
+      footer={`The + buttons on Tasks, Calendar and Boards are a ${label.toLowerCase()}. They turn one notch when they open.`}>
       <SettingsCell>
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', rowGap: 14 }}>
           {FAB_SHAPES.map((shape) => {
