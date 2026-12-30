@@ -17,9 +17,10 @@ import { GlassIconButton } from '@/components/ui/glass-button';
 import { useTheme } from '@/components/theme/context';
 import { EmptyState } from '@/components/ui/empty-state';
 import { StatusBanner } from '@/components/ui/status-banner';
-import { LoadingState } from '@/components/ui/loading';
+import { LoadingBar } from '@/components/ui/loading';
 import type { BoardSummary } from '@/features/boards/model';
 import { useBoardSummaries } from '@/features/boards/use-board-detail';
+import { BoardListSkeleton } from '@/features/tasks/task-skeleton';
 import { describeSyncError } from '@/lib/friendly-error';
 import { haptics } from '@/lib/haptics';
 import { useTabBarContentPadding, useTabBarMinimizeOnScroll } from '@/lib/tab-bar';
@@ -101,6 +102,7 @@ export default function BoardsScreen() {
   // iOS shows a failed Deck load as the empty state itself, not a banner above it.
   const deckUnreachable = IOS && !!summaries.deckError && !deckNeedsAccount;
   const noBoards = summaries.boards.length === 0;
+  const initialLoad = noBoards && summaries.isLoading;
 
   // The Jira card shows on one visit only: it stays up for the visit it first
   // appears on (or until dismissed), and later visits skip it.
@@ -267,17 +269,6 @@ export default function BoardsScreen() {
     <Stack.Screen options={{ headerShown: false }} />
   );
 
-  if (summaries.isLoading && noBoards) {
-    return (
-      <>
-        {iosHeader}
-        <View style={{ flex: 1, backgroundColor: colors.bg }}>
-          <LoadingState message="Loading boards…" subtitle="Syncing Deck and Jira" />
-        </View>
-      </>
-    );
-  }
-
   return (
     <>
       {iosHeader}
@@ -312,6 +303,7 @@ export default function BoardsScreen() {
           />
         }>
         {header}
+        {summaries.isFetching && !initialLoad && !pulling ? <LoadingBar /> : null}
 
         {jiraState.status === 'connected' && Object.keys(jiraState.expired).length > 0 && !tokenDismissed ? (
           <StatusBanner
@@ -339,7 +331,9 @@ export default function BoardsScreen() {
           <SyncErrorBanner error={deckWarnings[0]} source="Deck boards" retrying={retrying} onRetry={retry} dismissed={dismissedErrors} onDismiss={dismissError} />
         ) : null}
 
-        {noBoards ? (
+        {initialLoad ? (
+          <BoardListSkeleton />
+        ) : noBoards ? (
           // iOS draws it over the list instead (see below), centred on screen.
           IOS ? null : (
             <View style={{ flex: 1, justifyContent: 'center', paddingVertical: 48 }}>{emptyState}</View>
@@ -414,7 +408,6 @@ export default function BoardsScreen() {
       {!IOS ? (
         // Android: the same shaped + as Tasks, with what the iOS toolbar + offers.
         <FabMenu
-          shape="setting"
           accessibilityLabel="New board, card or issue"
           items={[
             ...(jiraConnected
@@ -427,7 +420,7 @@ export default function BoardsScreen() {
           ]}
         />
       ) : null}
-      {IOS && noBoards ? (
+      {IOS && noBoards && !initialLoad ? (
         // Like SwiftUI's `.overlay { ContentUnavailableView }`: centred on
         // the screen, above the (empty) list.
         <View pointerEvents="box-none" style={[StyleSheet.absoluteFill, { justifyContent: 'center' }]}>

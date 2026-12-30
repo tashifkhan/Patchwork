@@ -60,6 +60,22 @@ function SkeletonRow({ widthPct }: { widthPct: `${number}%` }) {
   );
 }
 
+function SkeletonCard() {
+  return (
+    <View
+      className="gap-3 rounded-2xl p-4"
+      style={{ backgroundColor: 'transparent' }}>
+      <ShimmerBlock width="40%" height={11} radius={6} />
+      <ShimmerBlock width="90%" height={16} radius={8} />
+      <ShimmerBlock width="70%" height={12} radius={6} />
+      <View className="flex-row gap-2 pt-1">
+        <ShimmerBlock width={64} height={22} radius={11} />
+        <ShimmerBlock width={52} height={22} radius={11} />
+      </View>
+    </View>
+  );
+}
+
 function SkeletonSection({ rows }: { rows: `${number}%`[] }) {
   return (
     <View className="pt-5">
@@ -91,6 +107,24 @@ export function TaskListSkeleton() {
       </View>
       <SkeletonSection rows={['85%', '72%', '58%']} />
       <SkeletonSection rows={['78%', '64%']} />
+    </View>
+  );
+}
+
+/** Kanban / board list placeholder. */
+export function BoardListSkeleton() {
+  return (
+    <View className="gap-4 pb-8 pt-2">
+      <View className="flex-row gap-2">
+        <ShimmerBlock width={96} height={34} radius={17} />
+        <ShimmerBlock width={88} height={34} radius={17} />
+        <ShimmerBlock width={72} height={34} radius={17} />
+      </View>
+      <View className="gap-3">
+        <SkeletonCard />
+        <SkeletonCard />
+        <SkeletonCard />
+      </View>
     </View>
   );
 }

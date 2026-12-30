@@ -19,6 +19,8 @@ import { PredictiveBackRoot } from '@/components/predictive-back';
 import { PatchMascot } from '@/components/mascot/patch-mascot';
 import { ConfettiHost } from '@/components/ui/confetti';
 import { useReconnectSync } from '@/hooks/use-offline';
+import { useDeckBoards } from '@/features/boards/queries';
+import { useJiraBoards } from '@/features/boards/use-board-detail';
 import { seedTasksFromCache, taskQuery } from '@/features/tasks/queries';
 import { useSyncToasts } from '@/features/sync/sync-toasts';
 import { ToastHost } from '@/components/ui/toast';
@@ -230,6 +232,9 @@ export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
 
 function NativeRuntimeCoordinator() {
   const tasksQuery = useQuery(taskQuery);
+  // Keep board lists active so they refresh on app focus even before the tab opens.
+  useDeckBoards(process.env.EXPO_OS !== 'web');
+  useJiraBoards(process.env.EXPO_OS !== 'web');
   const initializeGitHub = useGitHubSessionStore((state) => state.initialize);
   const notificationsEnabled = useSettingsStore((state) => state.notificationsEnabled);
   const defaultReminderOffsets = useSettingsStore((state) => state.defaultReminderOffsets);
