@@ -2,16 +2,23 @@ import { useCanGoBack, usePathname } from 'expo-router';
 import { useEffect, useSyncExternalStore, type ReactNode } from 'react';
 import { BackHandler, Platform } from 'react-native';
 
-import { notifyScreenSettled, predictiveBackAvailable, setBackIntercept } from '../../modules/patchwork-back/src';
+import { useTheme } from '@/components/theme/context';
+
+import {
+  notifyScreenSettled,
+  predictiveBackAvailable,
+  setBackBackground,
+  setBackIntercept,
+} from '../../modules/patchwork-back/src';
 
 /*
  * Android predictive back.
  *
  * When nothing in the app would handle back, Patchwork tells Android so and
- * the system plays its own back-to-home preview. When back pops a screen, the
- * native module (modules/patchwork-back) previews it: the screen shrinks
- * toward the swipe and the screen underneath shows behind it. Releasing pops;
- * pulling back cancels.
+ * the system plays its own back-to-home preview. When back pops a screen, or
+ * goes from another tab to Tasks, the native module (modules/patchwork-back)
+ * previews it: the screen shrinks toward the swipe and the one it returns to
+ * shows behind it. Releasing goes back; pulling back cancels.
  *
  * Any screen that handles back itself (an inline editor, a search field) has
  * to register with `registerBackHandler`, or Android takes the gesture and
@@ -57,6 +64,9 @@ function AndroidPredictiveBack({ children }: { children: ReactNode }) {
   useEffect(() => {
     setBackIntercept(intercept, previewNavigation);
   }, [intercept, previewNavigation]);
+
+  const { colors } = useTheme();
+  useEffect(() => setBackBackground(colors.bg), [colors.bg]);
 
   // Two frames: one for React to commit the new route, one for it to paint.
   const pathname = usePathname();

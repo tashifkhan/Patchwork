@@ -17,18 +17,20 @@ import android.view.ViewGroup
 import android.view.ViewOutlineProvider
 import android.view.animation.PathInterpolator
 import com.swmansion.rnscreens.Screen
-import com.swmansion.rnscreens.ScreenStack
 import kotlin.math.max
 import kotlin.math.min
 
 /**
- * One back gesture's preview on a react-native-screens stack.
+ * One back gesture's preview on a [BackHost]: a stack popping a screen, or
+ * tabs going back to the home tab.
  *
  * The screen being left shrinks toward the swipe (Material 3 full-screen
  * predictive back: 90% scale, a width/20 - 8dp shift, rounded corners) and
  * the screen it returns to shows behind it, drawn from a [StackSnapshots]
- * picture set as the stack's background. No fragments or views move, so
- * react-native-screens never sees the preview.
+ * picture set as the container's background. No fragments or views move, so
+ * react-native-screens never sees the preview. A screen that was never on
+ * screen has no picture (a link that opened a chat straight away), and then
+ * the theme's background colour stands in for it.
  *
  * On release the top screen fades out over the picture, then the pop runs
  * with its stack animation turned off. The revealed screen stays hidden behind
@@ -37,19 +39,23 @@ import kotlin.math.min
  * fades in over the picture, which looks the same.
  */
 internal class StackPreview private constructor(
-  private val stack: ScreenStack,
-  private val top: Screen,
+  private val host: BackHost,
+  private val top: View,
   private val topView: View,
-  snapshot: Bitmap,
+  snapshot: Bitmap?,
+  backgroundColor: Int,
   private val edgeSign: Float,
   private val startY: Float,
 ) {
+  private val stack = host.view
+  /** Set only for a stack, whose pop would play its own transition. */
+  private val topScreen = (top as? Screen)?.takeIf { host is BackHost.Stack }
   private val density = stack.resources.displayMetrics.density
   private val maxShiftX = max(stack.width / 20f - 8 * density, 0f)
   private val maxShiftY = max(stack.height / 20f - 8 * density, 0f)
   private val maxRadius = 28 * density
 
-  private val backdrop = Backdrop(snapshot)
+  private val backdrop = Backdrop(snapshot, backgroundColor)
   private val savedBackground: Drawable? = stack.background
   private val savedOutline: ViewOutlineProvider? = topView.outlineProvider
   private val savedClip = topView.clipToOutline
@@ -107,8 +113,8 @@ internal class StackPreview private constructor(
     }
     // The pop reveals a screen that already looks right; its own transition
     // would slide or fade it in a second time.
-    savedAnimation = top.stackAnimation
-    top.stackAnimation = Screen.StackAnimation.NONE
+    savedAnimation = topScreen?.stackAnimation
+    topScreen?.stackAnimation = Screen.StackAnimation.NONE
     val from = progress
     animate(COMMIT_MS) { t ->
       draw(from + (1 - from) * t, 1 - t)
@@ -120,8 +126,8 @@ internal class StackPreview private constructor(
     }
   }
 
-  /** The stack added [child]. During a pop that is the screen coming back: hide it before it draws. */
-  fun onChildAdded(from: ScreenStack, child: View) {
+  /** A container added [child]. During a pop that is the screen coming back: hide it before it draws. */
+  fun onChildAdded(from: ViewGroup, child: View) {
     if (finished || !popping || from !== stack || child === topView) return
     child.alpha = 0f
     revealed = child
@@ -141,12 +147,12 @@ internal class StackPreview private constructor(
   private fun waitForPop(deadline: Long, done: () -> Unit) {
     when {
       finished -> done()
-      stack.topScreen !== top || !stack.isAttachedToWindow ->
+      host.top !== top || !stack.isAttachedToWindow ->
         awaitSettled(SystemClock.uptimeMillis() + SETTLED_TIMEOUT_MS, done)
       SystemClock.uptimeMillis() > deadline -> {
         popping = false
         // Nothing popped (a beforeRemove listener, say). Bring the screen back.
-        top.stackAnimation = savedAnimation ?: top.stackAnimation
+        savedAnimation?.let { topScreen?.stackAnimation = it }
         savedAnimation = null
         val from = progress
         animate(SETTLE_MS) { t ->
@@ -209,7 +215,7 @@ internal class StackPreview private constructor(
     if (stack.background === backdrop) stack.background = savedBackground
     // Only reached without a pop if the press went nowhere; keep the
     // screen's own transition for its next real pop.
-    savedAnimation?.let { if (stack.topScreen === top) top.stackAnimation = it }
+    savedAnimation?.let { if (host.top === top) topScreen?.stackAnimation = it }
   }
 
   private fun animate(duration: Long, frame: (Float) -> Unit): ValueAnimator {
@@ -237,8 +243,8 @@ internal class StackPreview private constructor(
     })
   }
 
-  /** The covered screen's picture plus a scrim that lifts as the gesture goes on. */
-  private class Backdrop(private val bitmap: Bitmap) : Drawable() {
+  /** The covered screen's picture, or a plain colour, plus a scrim that lifts as the gesture goes on. */
+  private class Backdrop(private val bitmap: Bitmap?, private val color: Int) : Drawable() {
     private val paint = Paint(Paint.FILTER_BITMAP_FLAG)
 
     var scrim = 0f
@@ -250,7 +256,7 @@ internal class StackPreview private constructor(
       }
 
     override fun draw(canvas: Canvas) {
-      canvas.drawBitmap(bitmap, null, bounds, paint)
+      if (bitmap != null) canvas.drawBitmap(bitmap, null, bounds, paint) else canvas.drawColor(color)
       if (scrim > 0f) canvas.drawColor(Color.argb((scrim * 255).toInt(), 0, 0, 0))
     }
 
@@ -276,34 +282,30 @@ internal class StackPreview private constructor(
     private val SETTLE = PathInterpolator(0.2f, 0f, 0f, 1f)
 
     /**
-     * A preview for the stack a back press would pop right now, or null when
-     * there is nothing to show: no stack with a screen to go back to, a sheet
-     * or transparent modal on top, or no picture of the screen underneath.
+     * A preview for what a back press would leave right now, or null when
+     * there is nothing to show: nowhere to go back to in here, or a sheet or
+     * transparent modal on top.
      */
-    fun start(root: View, snapshots: StackSnapshots, fromLeftEdge: Boolean, touchY: Float): StackPreview? {
-      val stack = poppableStack(root) ?: return null
-      val top = stack.topScreen ?: return null
-      if (top.isTranslucent()) return null
-      val below = screenBelowTop(stack) ?: return null
-      val shot = snapshots.get(below) ?: return null
-      if (shot.width != stack.width || shot.height != stack.height) return null
-      val topView = top.parent as? View ?: return null
-      return StackPreview(stack, top, topView, shot, if (fromLeftEdge) 1f else -1f, touchY)
-    }
-
-    /**
-     * The innermost visible stack that has a screen to go back to. React
-     * Navigation hands back to the deepest focused navigator first, and only
-     * the focused branch of the tree is attached.
-     */
-    private fun poppableStack(view: View): ScreenStack? {
-      if (view.visibility != View.VISIBLE) return null
-      if (view is ViewGroup) {
-        for (i in view.childCount - 1 downTo 0) {
-          poppableStack(view.getChildAt(i))?.let { return it }
-        }
-      }
-      return (view as? ScreenStack)?.takeIf { screenBelowTop(it) != null }
+    fun start(
+      root: View,
+      snapshots: StackSnapshots,
+      backgroundColor: Int,
+      fromLeftEdge: Boolean,
+      touchY: Float,
+    ): StackPreview? {
+      val host = BackHost.toLeave(root) ?: return null
+      val top = host.top ?: return null
+      if (host is BackHost.Stack && (top as Screen).isTranslucent()) return null
+      val topView = host.topFrame ?: return null
+      return StackPreview(
+        host,
+        top,
+        topView,
+        snapshots.get(host),
+        backgroundColor,
+        if (fromLeftEdge) 1f else -1f,
+        touchY,
+      )
     }
   }
 }

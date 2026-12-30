@@ -861,7 +861,6 @@ export default function TasksScreen() {
           {/* One + for everything that adds to the list. New to-do sits
               next to the button; long-press skips the menu and starts dictating. */}
           <FabMenu
-            shape="setting"
             accessibilityLabel="Add or ask about to-dos"
             onLongPress={() => setDictating(true)}
             items={[

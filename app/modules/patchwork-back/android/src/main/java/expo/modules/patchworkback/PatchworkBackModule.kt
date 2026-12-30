@@ -1,5 +1,6 @@
 package expo.modules.patchworkback
 
+import android.graphics.Color
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
@@ -21,9 +22,9 @@ import java.lang.ref.WeakReference
  *
  * - Disabled when JS has nothing to go back to. The system owns the gesture
  *   and shows the back-to-home preview.
- * - Enabled otherwise. When JS says the press will pop a screen, the gesture
- *   drives a [StackPreview]: the top screen shrinks away from the screen
- *   underneath. On release the press goes to React Native as before, so
+ * - Enabled otherwise. When JS says the press will pop a screen or go back to
+ *   the home tab, the gesture drives a [StackPreview]: the top screen shrinks
+ *   away from the screen underneath. On release the press goes to React Native as before, so
  *   BackHandler listeners and React Navigation run unchanged.
  *
  * A press no JS listener takes ends in BackHandler.exitApp. The JS side routes
@@ -39,8 +40,10 @@ class PatchworkBackModule : Module() {
 
   /** What JS last asked for. */
   private var wanted = false
-  /** Whether the next press pops a stack screen, so the gesture should preview it. */
+  /** Whether the next press navigates, so the gesture should preview it. */
   private var previewPop = false
+  /** The theme's screen background, shown behind a preview that has no picture. */
+  private var backgroundColor = Color.BLACK
 
   override fun definition() = ModuleDefinition {
     Name("PatchworkBack")
@@ -49,13 +52,21 @@ class PatchworkBackModule : Module() {
     OnActivityEntersForeground { main.post { install() } }
     OnDestroy { main.post { uninstall() } }
 
-    /** Whether the app handles back right now, and whether that back pops a screen. */
+    /** Whether the app handles back right now, and whether that back navigates. */
     Function("setIntercept") { enabled: Boolean, previewNavigation: Boolean ->
       main.post {
         wanted = enabled
         previewPop = enabled && previewNavigation
         install()
         callback?.isEnabled = enabled
+      }
+    }
+
+    /** The theme's screen background. Pictures taken in another theme are dropped. */
+    Function("setBackgroundColor") { color: Int ->
+      main.post {
+        if (color != backgroundColor) snapshots?.clear()
+        backgroundColor = color
       }
     }
 
@@ -90,7 +101,7 @@ class PatchworkBackModule : Module() {
     callback = ours
     installedOn = WeakReference(activity)
     snapshots = StackSnapshots(activity).also { store ->
-      store.onChildAdded = { stack, child -> callback?.preview?.onChildAdded(stack, child) }
+      store.onChildAdded = { container, child -> callback?.preview?.onChildAdded(container, child) }
       store.attach()
     }
     Log.i(TAG, "Predictive back installed (intercept=$wanted)")
@@ -151,6 +162,7 @@ class PatchworkBackModule : Module() {
       preview = StackPreview.start(
         activity.window.decorView,
         store,
+        backgroundColor,
         fromLeftEdge = backEvent.swipeEdge != BackEventCompat.EDGE_RIGHT,
         touchY = backEvent.touchY,
       )

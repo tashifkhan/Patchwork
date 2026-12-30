@@ -1,8 +1,10 @@
 import { requireOptionalNativeModule } from 'expo';
-import { BackHandler, Platform } from 'react-native';
+import { BackHandler, Platform, processColor } from 'react-native';
 
 type NativeModule = {
   setIntercept(enabled: boolean, previewNavigation: boolean): void;
+  // Optional: dev clients built before it was added lack it.
+  setBackgroundColor?(color: number): void;
   systemBack(): void;
   screenSettled(): void;
 };
@@ -24,10 +26,20 @@ if (native) {
 /**
  * Tell Android whether the app consumes back right now; false hands it to the
  * system, which plays back-to-home. `previewNavigation` says the press will
- * pop a stack screen, so the gesture previews the screen underneath.
+ * pop a stack screen or go back to the home tab, so the gesture previews the
+ * screen it lands on.
  */
 export function setBackIntercept(enabled: boolean, previewNavigation: boolean) {
   native?.setIntercept(enabled, previewNavigation);
+}
+
+/**
+ * The theme's screen background. The preview shows it when it has no picture
+ * of the screen underneath, and drops pictures taken in the old theme.
+ */
+export function setBackBackground(color: string) {
+  const value = processColor(color);
+  if (typeof value === 'number') native?.setBackgroundColor?.(value);
 }
 
 /**

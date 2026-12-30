@@ -22,7 +22,6 @@ import {
   fabShapeSpin,
   fabSize,
   isFabShape,
-  type ExpressiveShapeName,
   type FabShapeId,
 } from '@/components/ui/expressive-shape-types';
 import { usePredictiveBack } from '@/hooks/use-predictive-back';
@@ -71,16 +70,15 @@ function riseFromFab(delay: number) {
  *
  * `items` read top to bottom, so the last one sits next to the FAB.
  *
- * With a `shape` the FAB is an expressive shape (a cookie, say) that turns a
- * notch as it opens, and any `icon` other than the plus fades into an ×.
- * `shape="setting"` takes the shape picked under Appearance > Floating buttons;
+ * Every FAB takes the shape and size picked under Appearance > Floating
+ * buttons. A shaped one (a cookie, say) turns a notch as it opens, and any
+ * `icon` other than the plus fades into an ×.
  */
 export function FabMenu({
   items,
   accessibilityLabel = 'Create',
   bottom: bottomOverride,
   icon = 'plus',
-  shape: shapeProp,
   tone = 'primary',
   onLongPress,
 }: {
@@ -88,7 +86,6 @@ export function FabMenu({
   accessibilityLabel?: string;
   bottom?: number;
   icon?: IconName;
-  shape?: ExpressiveShapeName | 'setting';
   /** `tertiary` sets the FAB apart from the screen's primary actions, as the AI button does. */
   tone?: 'primary' | 'tertiary';
   /** A shortcut past the menu, e.g. straight to voice. */
@@ -97,16 +94,14 @@ export function FabMenu({
   const { colors, scheme } = useTheme();
   const savedShape = useSettingsStore((s) => s.fabShape);
   const savedSize = useSettingsStore((s) => s.fabSize);
-  const fromSettings = shapeProp === 'setting';
-  // Screens that use the Appearance shape also use its size; the rest stay at 56dp.
-  const dims = fromSettings ? fabSize(savedSize) : fabSize('regular');
+  const dims = fabSize(savedSize);
   const FAB = dims.size;
   const corner = dims.corner;
   const glyph = Math.round(dims.icon * 1.15);
   const picked: FabShapeId = isFabShape(savedShape) ? savedShape : DEFAULT_FAB_SHAPE;
   // `square` is the plain M3 FAB, which keeps the corner morph below.
-  const shape = shapeProp === 'setting' ? (picked === 'square' ? undefined : picked) : shapeProp;
-  const spin = shapeProp === 'setting' ? fabShapeSpin(picked) : 40;
+  const shape = picked === 'square' ? undefined : picked;
+  const spin = fabShapeSpin(picked);
   const tabBarBottom = useTabBarFabOffset();
   const bottom = bottomOverride ?? tabBarBottom;
   const [open, setOpen] = useState(false);
@@ -128,9 +123,13 @@ export function FabMenu({
   // thins. Letting go closes the menu; a cancel springs it back.
   const back = useSharedValue(0);
   const edge = useSharedValue(1);
+  // 1 once an item is picked: hides the menu at once instead of fading it out.
+  const gone = useSharedValue(0);
   useEffect(() => {
-    if (open) back.set(0);
-  }, [open, back]);
+    if (!open) return;
+    back.set(0);
+    gone.set(0);
+  }, [open, back, gone]);
   usePredictiveBack(open, {
     onProgress: (p, from) => {
       edge.set(from === 'left' ? 1 : -1);
@@ -144,10 +143,10 @@ export function FabMenu({
     },
   });
   const stackStyle = useAnimatedStyle(() => ({
-    opacity: 1 - 0.35 * back.value,
+    opacity: (1 - 0.35 * back.value) * (1 - gone.value),
     transform: [{ translateX: 10 * back.value * edge.value }, { scale: 1 - 0.12 * back.value }],
   }));
-  const scrimStyle = useAnimatedStyle(() => ({ opacity: 1 - 0.6 * back.value }));
+  const scrimStyle = useAnimatedStyle(() => ({ opacity: (1 - 0.6 * back.value) * (1 - gone.value) }));
 
   // A shaped FAB clears the container's fill and corners every frame:
   // Reanimated keeps props an animated style set earlier, so after switching
@@ -185,8 +184,13 @@ export function FabMenu({
 
   function pick(item: FabMenuItem) {
     haptics.tap();
+    // Most items open a page, and the back preview pictures this screen as it
+    // is covered. Clear the menu and let that draw first, or the picture
+    // shows it half closed.
+    gone.set(1);
+    progress.set(0);
     setOpen(false);
-    item.onPress();
+    requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(item.onPress)));
   }
 
   return (

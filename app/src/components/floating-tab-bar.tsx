@@ -161,7 +161,7 @@ export function FloatingTabBar({ state, emitter, navigateToTab }: FloatingTabBar
     width: Math.max(0, pillRight.value - pillLeft.value),
   }));
 
-  const capsulePress = useElasticPress({ maxStretch: 0.04, pressedScale: 0.97 });
+  const capsulePress = useElasticPress({ luminous: true, maxStretch: 0.04, pressedScale: 0.97 });
 
   const progress = useSharedValue(compact ? 1 : 0);
   useEffect(() => {
@@ -281,7 +281,10 @@ export function FloatingTabBar({ state, emitter, navigateToTab }: FloatingTabBar
       } as const);
   const frost = frosted ? <Frost tint={surface} strength={isDark ? 0.55 : 0.6} intensity={70} /> : null;
   // White light on dark themes, the accent on light ones, where white wouldn't show.
-  const glowColor = isDark ? 'rgba(255,255,255,0.16)' : alpha(colors.accent, 0.16);
+  const glow = {
+    color: isDark ? 'rgba(255,255,255,0.2)' : alpha(colors.accent, 0.2),
+    edge: alpha(colors.accent, isDark ? 0.14 : 0.08),
+  };
 
   return (
     <Animated.View
@@ -310,7 +313,6 @@ export function FloatingTabBar({ state, emitter, navigateToTab }: FloatingTabBar
             {...capsulePress.handlers}
             style={[styles.capsule, shell, capsulePress.style]}>
             {frost}
-            <PressGlow press={capsulePress} color={glowColor} radius={FLOATING_TAB_BAR_HEIGHT / 2} />
             <Animated.View
               pointerEvents="none"
               style={[styles.pill, { backgroundColor: selectionFill }, pillStyle]}
@@ -389,11 +391,12 @@ export function FloatingTabBar({ state, emitter, navigateToTab }: FloatingTabBar
                 </Animated.View>
               );
             })}
+            <PressGlow press={capsulePress} {...glow} radius={FLOATING_TAB_BAR_HEIGHT / 2} />
           </Animated.View>
 
           {/* "Tabs in the navbar": with Search off, it opens from Settings instead. */}
           {searchTab ? (
-            <ElasticCircle style={[styles.circle, shell]} glowColor={glowColor} frost={frost}>
+            <ElasticCircle style={[styles.circle, shell]} glow={glow} frost={frost}>
               <Pressable
                 onPress={() => goTo(SEARCH_ROUTE)}
                 accessibilityRole="tab"
@@ -415,7 +418,7 @@ export function FloatingTabBar({ state, emitter, navigateToTab }: FloatingTabBar
             !searchFocused ? { justifyContent: 'space-between' } : null,
           ]}
           pointerEvents={compact ? 'box-none' : 'none'}>
-          <ElasticCircle style={[styles.circle, shell]} glowColor={glowColor} frost={frost}>
+          <ElasticCircle style={[styles.circle, shell]} glow={glow} frost={frost}>
             <Pressable
               onPress={() => {
                 if (searchFocused) goTo(returnRoute);
@@ -461,7 +464,7 @@ export function FloatingTabBar({ state, emitter, navigateToTab }: FloatingTabBar
               ) : null}
             </View>
           ) : !searchTab ? null : (
-            <ElasticCircle style={[styles.circle, shell]} glowColor={glowColor} frost={frost}>
+            <ElasticCircle style={[styles.circle, shell]} glow={glow} frost={frost}>
               <Pressable
                 onPress={() => goTo(SEARCH_ROUTE)}
                 accessibilityRole="tab"
@@ -481,21 +484,21 @@ export function FloatingTabBar({ state, emitter, navigateToTab }: FloatingTabBar
 function ElasticCircle({
   children,
   style,
-  glowColor,
+  glow,
   frost,
 }: {
   children: ReactNode;
   style: StyleProp<ViewStyle>;
-  glowColor: string;
+  glow: { color: string; edge: string };
   /** Frosted backdrop, drawn under everything else. */
   frost?: ReactNode;
 }) {
-  const press = useElasticPress({ maxStretch: 0.08, maxTranslate: 2, pressedScale: 0.94 });
+  const press = useElasticPress({ luminous: true, maxStretch: 0.08, maxTranslate: 2, pressedScale: 0.94 });
   return (
     <Animated.View {...press.handlers} style={[style, press.style]}>
       {frost}
-      <PressGlow press={press} color={glowColor} radius={FLOATING_TAB_CIRCLE / 2} size={28} />
       {children}
+      <PressGlow press={press} {...glow} radius={FLOATING_TAB_CIRCLE / 2} />
     </Animated.View>
   );
 }
